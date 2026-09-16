@@ -133,6 +133,14 @@ The port can be overridden with the `PORT` environment variable:
 PORT=9000 python -m backend.main
 ```
 
+#### Click-to-start launcher (macOS)
+
+Double-click **`Start Mega Tanks.command`** in the project root. It builds a tiny menu bar app once
+(needs `swiftc` from the Xcode Command Line Tools), starts the server on port 8000, and shows a
+`Mega Tanks: Running` / `Mega Tanks: Stopped` status label in the menu bar. The only menu action is
+**Stop and Quit**, which shuts the server down and removes the icon. Server output goes to
+`server.log`.
+
 ---
 
 ## Gameplay

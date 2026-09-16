@@ -25,6 +25,9 @@ htmlcov/
 *.log
 server.log
 
+# Compiled tray launcher (scripts/Start Mega Tanks.command)
+scripts/.build/
+
 # OS
 .DS_Store
 Thumbs.db
