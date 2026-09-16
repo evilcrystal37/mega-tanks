@@ -133,13 +133,17 @@ The port can be overridden with the `PORT` environment variable:
 PORT=9000 python -m backend.main
 ```
 
-#### Click-to-start launcher (macOS)
+#### Click-to-start app (macOS)
 
-Double-click **`Start Mega Tanks.command`** in the project root. It builds a tiny menu bar app once
-(needs `swiftc` from the Xcode Command Line Tools), starts the server on port 8000, and shows a
-`Mega Tanks: Running` / `Mega Tanks: Stopped` status label in the menu bar. The only menu action is
+Double-click **`Mega Tanks.app`** in the project root (or **`Start Mega Tanks.command`**, which builds
+it). The app is a menu bar launcher: it starts the server on port 8000 and shows a
+`Mega Tanks: Running` / `Mega Tanks: Stopped` status label. The only menu action is
 **Stop and Quit**, which shuts the server down and removes the icon. Server output goes to
 `server.log`.
+
+Building requires `swiftc` from the Xcode Command Line Tools (`xcode-select --install`); the bundle is
+a build artifact (gitignored), so re-run `Start Mega Tanks.command` after a fresh clone or if the
+project directory moves. Double-clicking the app itself is fine once built.
 
 ---
 

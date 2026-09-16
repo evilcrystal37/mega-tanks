@@ -1,7 +1,8 @@
 // tray_app.swift — macOS menu bar launcher for the Mega Tanks server.
 //
 // Not compiled directly: "Start Mega Tanks.command" substitutes the placeholders
-// below at build time and batch-builds a LSUIElement .app bundle under scripts/.build/.
+// below at build time and produces "Mega Tanks.app" in the project root
+// (a LSUIElement bundle — menu bar only, no Dock icon).
 //
 // Behavior: starts the server on launch, shows a menu bar item with a running/stopped
 // status label, and offers a single "Stop and Quit" action.

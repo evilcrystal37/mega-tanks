@@ -25,7 +25,8 @@ htmlcov/
 *.log
 server.log
 
-# Compiled tray launcher (scripts/Start Mega Tanks.command)
+# Built launcher app + intermediates (Start Mega Tanks.command ← scripts/tray_app.swift)
+Mega Tanks.app/
 scripts/.build/
 
 # OS
