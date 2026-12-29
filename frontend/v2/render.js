@@ -63,7 +63,7 @@ export class Renderer {
         this.shake = 0;
         this.flash = 0;
         this.t = 0;
-        this.tilt = new Tilt(); // two-finger swipe: lean the camera back (tilt.js)
+        this.tilt = new Tilt(); // the camera leans back by the "Camera tilt" setting (tilt.js)
         this.tilted = false;
         this.tiltCss = "";
         this.resize();
@@ -130,12 +130,15 @@ export class Renderer {
     /** Ease the tilt, switch the canvas between flat and tilted, and lean it back. */
     updateTilt(dt) {
         // Settings (Screen): tilt on or off, and the most tilt. A change applies at once.
-        const max = this.cfg.tilt === false ? 0 : this.cfg.tiltMax ?? 45;
-        if (max !== this.tilt.max) {
-            this.tilt.max = max;
-            this.tilt.target = Math.min(this.tilt.target, max);
-            if (this.tilted) this.resize(); // the leaned-back canvas is sized for the most tilt
+        // The Screen setting "Camera tilt", in degrees, on every screen. A change eases in; the first one is at once.
+        const want = Number.isFinite(this.cfg.tilt) ? this.cfg.tilt : 10;
+        if (want !== this.tilt.max || this.tilt.target !== want) {
+            this.tilt.max = want;
+            this.tilt.target = want;
+            if (!this.tiltStarted) this.tilt.pitch = want;
+            if (this.tilted) this.resize(); // the leaned-back canvas is sized for the tilt
         }
+        this.tiltStarted = true;
         this.tilt.update(dt);
         // Tilted, the world turns into real 3D (view3d.js, loaded the first time); with the
         // "3D view" setting off, or if WebGL fails, the flat picture just leans back instead.
@@ -905,18 +908,22 @@ export class Renderer {
 
     /** The yellow mark where a carried creature or block lands if it is let go now. Pulses gently. */
     landingMark(l, t) {
-        const { c } = this, a = 0.5 + Math.sin(t * 6) * 0.12;
-        c.fillStyle = `rgba(255,214,40,${a * 0.7})`; c.strokeStyle = "#ffd23d"; c.lineWidth = 1;
+        const { c } = this, a = 0.75 + Math.sin(t * 6) * 0.2;
+        c.fillStyle = `rgba(255,214,40,${a * 0.6})`; c.strokeStyle = "#ffd23d"; c.lineWidth = 2;
         if (l.kind === "spot") {
             c.beginPath(); c.ellipse(l.x * T, l.y * T, l.r * T, l.r * T * 0.5, 0, 0, 7); c.fill(); c.stroke();
+            c.lineWidth = 1;
             return;
         }
         const up = l.level > 0 ? (l.level + 1) * (this.face ?? RISE) : 0; // on top of a wall: the new top face
         const X = l.x * T, Y = l.y * T - up;
-        c.fillRect(X, Y, T, T); c.strokeRect(X + 0.5, Y + 0.5, T - 1, T - 1);
+        c.fillRect(X, Y, T, T);
+        c.strokeStyle = "#3a2a00"; c.strokeRect(X - 1, Y - 1, T + 2, T + 2); // a dark edge, so it shows on sand and snow too
+        c.strokeStyle = "#ffd23d"; c.strokeRect(X + 1, Y + 1, T - 2, T - 2);
+        c.lineWidth = 1;
     }
 
-    ghostBlock(g, { x, y, id, erase }, t) {
+    ghostBlock(g, { x, y, id, erase, moving }, t) {
         const { c } = this, X = x * T, Y = y * T, bad = !erase && g.placeProblem(x, y, id);
         const ok = !bad || bad === "same";
         if (!erase && ok && typeof id === "number" && IMG[id]) {
@@ -925,8 +932,10 @@ export class Renderer {
             c.drawImage(img, X + (T - img.width) / 2, Y + T - img.height);
             c.globalAlpha = 1;
         }
-        c.strokeStyle = erase ? "#ffb13d" : ok ? "#ffffff" : "#ff5a45";
+        c.strokeStyle = erase ? "#ffb13d" : ok ? (moving ? "#ffd23d" : "#ffffff") : "#ff5a45";
+        if (moving && ok && !erase) { c.fillStyle = "rgba(255,214,40,.45)"; c.fillRect(X, Y, T, T); c.lineWidth = 2; } // something carried: a bright yellow tile under it
         c.strokeRect(X + 0.5, Y + 0.5, T - 1, T - 1);
+        c.lineWidth = 1;
         if (!ok) { c.beginPath(); c.moveTo(X + 3, Y + 3); c.lineTo(X + 13, Y + 13); c.moveTo(X + 13, Y + 3); c.lineTo(X + 3, Y + 13); c.stroke(); }
     }
 

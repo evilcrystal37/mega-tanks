@@ -142,11 +142,18 @@ export class View3D {
         };
         this.markSpot = flat(ring);
         // A block's place: a see-through block with bright edges, easy to see from any side.
+        // Each side of the see-through block has a thick bright frame (lines in WebGL are always 1 pixel),
+        // and the tile it stands on lights up under it.
+        const framed = pic(c => { c.fillStyle = "rgba(255,255,255,.4)"; c.fillRect(0, 0, 32, 32); c.fillStyle = "#fff"; c.fillRect(0, 0, 32, 4); c.fillRect(0, 28, 32, 4); c.fillRect(0, 0, 4, 32); c.fillRect(28, 0, 4, 32); });
+        const tile = pic(c => { c.fillStyle = "rgba(255,255,255,.6)"; c.fillRect(0, 0, 32, 32); c.fillStyle = "#fff"; c.fillRect(0, 0, 32, 5); c.fillRect(0, 27, 32, 5); c.fillRect(0, 0, 5, 32); c.fillRect(27, 0, 5, 32); });
         const ghostBox = () => {
             const geo = new THREE.BoxGeometry(1.04, 1, 1.04).translate(0, 0.5, 0);
-            const box = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.35, depthWrite: false, fog: false }));
+            const box = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: framed, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }));
             box.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ transparent: true, fog: false, depthTest: false })));
-            box.renderOrder = 6; box.children[0].renderOrder = 7; box.visible = false;
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(1.12, 1.12).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tile, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -4 }));
+            floor.position.y = 0.02;
+            box.add(floor);
+            box.renderOrder = 6; box.children[0].renderOrder = 7; floor.renderOrder = 5; box.visible = false;
             this.scene.add(box);
             return box;
         };
@@ -159,8 +166,10 @@ export class View3D {
         const img = IMG[id], tall = img && img.width === T && !isTree(id) ? Math.max(1, (img.height - T) / RISE) : 1;
         box.position.set(x + 0.5, level + 0.01, y + 0.5);
         box.scale.set(1, tall, 1);
-        box.material.color.set(color); box.material.opacity = 0.3 * pulse;
+        box.material.color.set(color); box.material.opacity = 0.75 * pulse;
         box.children[0].material.color.set(color); box.children[0].material.opacity = pulse;
+        box.children[1].material.color.set(color); box.children[1].material.opacity = pulse;
+        box.children[1].scale.y = 1 / tall; // the tile stays flat on a tall block's foot
     }
 
     updateMarks(r, g, t) {
@@ -178,7 +187,7 @@ export class View3D {
             const bad = !ghost.erase && g.placeProblem(ghost.x, ghost.y, ghost.id), same = g.world.get(ghost.x, ghost.y) === ghost.id;
             const level = ghost.erase ? Math.max(0, g.world.height(ghost.x, ghost.y) - 1) + (g.world.height(ghost.x, ghost.y) > 0 ? 1 : 0) : same || g.world.get(ghost.x, ghost.y) > AIR ? g.world.height(ghost.x, ghost.y) : 0;
             this.placeBox(this.markGhost, ghost.x, ghost.y, ghost.erase ? Math.max(0, level - 1) : level, ghost.erase ? g.world.get(ghost.x, ghost.y) : ghost.id,
-                ghost.erase ? "#ffb13d" : bad && bad !== "same" ? "#ff5a45" : "#ffffff", pulse);
+                ghost.erase ? "#ffb13d" : bad && bad !== "same" ? "#ff5a45" : ghost.moving ? "#ffd23d" : "#ffffff", pulse);
         }
     }
 

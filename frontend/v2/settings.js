@@ -85,11 +85,8 @@ export const SECTIONS = [
         number("uiSize", "Panel and text size", 100, 70, 150, 5, "%"),
         number("nightDark", "Night darkness", 100, 0, 120, 5, "%"),
         head("Camera tilt"),
-        yes("tilt", "Camera tilt", true, "In a game, swipe two fingers up on the touchpad to lean the camera back, down to come back."),
-        number("tiltMax", "Most tilt", 45, 10, 60, 5, "°"),
-        times("tiltSpeed", "Tilt swipe speed", "", 3, 0.2),
-        yes("tiltReverse", "Reverse tilt swipe", false, "For Macs with natural scrolling off: fingers down tilts."),
-        yes("view3d", "3D view when tilted (test)", true, "Tilted, the world turns into real 3D. Off: the flat picture just leans back."),
+        number("tilt", "Camera tilt", 10, 0, 60, 5, "°", "How far the camera leans back, on every screen. 0 looks straight down."),
+        yes("view3d", "3D view when tilted", true, "Tilted, the world is real 3D. Off: the flat picture just leans back."),
         yes("showMap", "Small map", true),
         yes("showScore", "Score", true),
         yes("banners", "Messages on the screen", true),
@@ -108,6 +105,26 @@ const BY_KEY = new Map(ITEMS.map(i => [i.key, i]));
 
 /** The normal game. */
 export const DEFAULTS = Object.freeze({ ...Object.fromEntries(ITEMS.map(i => [i.key, i.def])), hidden: Object.freeze([]) });
+
+/**
+ * What a fresh game starts with, before anyone changed a setting: the settings
+ * chosen for the family's games (long days, short nights, unlimited lives, the
+ * hero fighting on his own, no weather, a gentle tilt). "Normal" in the
+ * presets is still DEFAULTS.
+ */
+export const START = Object.freeze({
+    nightsToWin: 20, endless: true, dayLen: 180, nightLen: 10, firstDay: 180, unlimitedLives: true, lives: 3, drops: 1, twoLetterSounds: false,
+    autoFight: true, oneButton: false, safe: false, trapsHurt: true, hearts: 10, speed: 1, swordPower: 1, bowPower: 1, attackSpeed: 1, heal: 1,
+    zombies: true, zCount: 1, zMax: 60, zSpeed: 1, zPower: 1, zHealth: 1, zBreak: 1, zDay: true, zBurn: true,
+    z_shambler: true, z_runner: true, z_spitter: true, z_brute: true,
+    creatures: true, cOften: 1, cMax: 14, cHunt: "zombies", cSpeed: 1, cPower: 1, cHealth: 1, cStay: 1,
+    c_raptor: true, c_strider: true, c_spider: true, c_slender: true, c_ghost: true,
+    weather: false, wOften: 1, wLength: 1, wPower: 1, wBreaks: true, snowSlows: true,
+    w_wind: true, w_snow: true, w_storm: true, w_tornado: true, w_fog: true, w_meteors: true,
+    bStrength: 3.8, turretPower: 3.2, turretRange: 1.7, tntPower: 2.5,
+    zoom: 68.66, uiSize: 95, nightDark: 30, tilt: 10, view3d: true,
+    showMap: false, showScore: true, banners: true, marks: true, bars: true, bits: true, shake: true, flashes: true, sound: true, volume: 50,
+});
 
 /** Presets set the rules, how dark nights are, and whether the score shows. The rest of Screen stays. */
 const RULE_KEYS = SECTIONS.filter(s => s.id !== "screen").flatMap(s => s.items).filter(i => i.key).map(i => i.key).concat("nightDark", "showScore");
@@ -152,7 +169,7 @@ export function cleanValue(key, v) {
 
 /** Full settings from saved data that may be old, partial or damaged. */
 export function cleanSettings(raw) {
-    const s = applyPreset({ ...DEFAULTS }, "kid");
+    const s = { ...DEFAULTS, ...START, hidden: [] };
     if (raw && typeof raw === "object") for (const k of BY_KEY.keys()) if (k in raw) s[k] = cleanValue(k, raw[k]);
     const ids = (v, def) => Array.isArray(v) ? [...new Set(v)].filter(i => PALETTE.includes(i)) : [...def];
     s.hidden = ids(raw?.hidden, []);

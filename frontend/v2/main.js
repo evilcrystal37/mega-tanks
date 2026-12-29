@@ -49,7 +49,6 @@ function setScreen(name) {
     document.body.classList.remove("grabbing");
     closeMenu();
     book?.close();
-    renderer.tilt.reset(); renderer.tilted = false; // a new screen starts level; games and the builder can tilt
     renderer.resize();
     renderer.reset();
     $("banner").classList.remove("show");
@@ -169,7 +168,7 @@ const MENUS = {
         button("Build", buildNew),
         button("Edit", resumeBuild),
         el("div", { className: "title-row" }, button("Worlds", () => openMenu("worlds")), button("Settings", () => openMenu("settings")), button("Help", () => openMenu("help"))),
-        el("a", { href: "/", textContent: "Mega Tanks (first version)" })),
+        el("a", { href: "/index.html", textContent: "Mega Tanks (first version)" })),
 
     end: () => {
         const won = game.state === "won", best = Store.submitScore(game.score), fight = game.battle;
@@ -236,7 +235,7 @@ const MENUS = {
             el("p", { textContent: `Survive ${settings.nightsToWin} nights.${settings.unlimitedLives ? "" : ` You have ${settings.lives} lives.`}` }),
             el("div", { className: "help-cols" },
                 list("Building", [["Drag", "from the panel onto the field"], ["C", "place at the mouse, hold to draw"], ["Left mouse", "draw blocks on the field"], ["Right mouse, V", "remove blocks"], ["Q, E, wheel", "previous or next block"], ["Z", "undo"], ["Mouse at an edge", "move the map"]]),
-                list("Playing", [["WASD, arrows", "walk"], ["Space, X", settings.oneButton ? "fight" : "swing the sword"], ["F", "shoot the bow"], ["Esc", "title screen"], ["+, −, pinch", "zoom"], ["Two fingers up, down", "tilt the camera"], ["M", "sound on or off"]]),
+                list("Playing", [["WASD, arrows", "walk"], ["Space, X", settings.oneButton ? "fight" : "swing the sword"], ["F", "shoot the bow"], ["Esc", "title screen"], ["+, −, pinch", "zoom"], ["M", "sound on or off"]]),
                 list("Gamepad", [["Stick, D-pad", "walk"], ["A", settings.oneButton ? "fight" : "sword"], ["Y, right trigger", "bow"], ["B, X", "place or remove (building)"], ["LB, RB", "previous or next block"], ["Start", "title screen"]]),
                 list("Wild creatures", [["Red !", "it is hunting you"], ["Green arrow", "it is hunting zombies"], ["Slenderman", "stay near a torch"], ["Sandworm", "run when the ground shakes"], ["Ghost", "lead it to a campfire"]]),
                 list("Weather", [["Wind", "a wall gives shelter"], ["Snow", "slows you and freezes water"], ["Tornado", "only obsidian is safe"], ["Storm, meteors", "leave the marked circles"], ["Fog", "you see less, and more creatures come out"]])));
@@ -843,38 +842,10 @@ window.addEventListener("gesturechange", ev => {
     gestureScale = ev.scale;
 });
 
-/**
- * In a game, a two-finger swipe on the touchpad tilts the camera, like Google
- * Maps: fingers up leans it back (with the Mac's usual "natural" scrolling),
- * fingers down brings it back to the top view. On a touch screen, two fingers
- * dragged up or down do the same.
- */
-const TILT_PER_PX = 0.12, TILT_PER_TOUCH_PX = 0.25;
-/** Degrees per pixel of swipe, from the Screen settings: "Tilt swipe speed" and "Reverse tilt swipe". */
-const tiltRate = base => base * (settings.tiltSpeed ?? 1) * (settings.tiltReverse ? -1 : 1);
-let twoFingers = null;
-view.addEventListener("touchstart", ev => {
-    if ((screen !== "play" && screen !== "build") || ev.touches.length !== 2 || settings.tilt === false) { twoFingers = null; return; }
-    ev.preventDefault();
-    twoFingers = { y: (ev.touches[0].clientY + ev.touches[1].clientY) / 2, from: renderer.tilt.target };
-}, { passive: false });
-view.addEventListener("touchmove", ev => {
-    if (!twoFingers || ev.touches.length !== 2) return;
-    ev.preventDefault();
-    const y = (ev.touches[0].clientY + ev.touches[1].clientY) / 2;
-    renderer.tilt.target = twoFingers.from;
-    renderer.tilt.by(-(y - twoFingers.y) * tiltRate(TILT_PER_TOUCH_PX));
-}, { passive: false });
-view.addEventListener("touchend", ev => { if (ev.touches.length < 2) twoFingers = null; });
-
+// The camera tilt is only a setting (Screen, "Camera tilt"): a two-finger swipe does not change it.
 let wheel = 0;
 view.addEventListener("wheel", ev => {
     ev.preventDefault();
-    if (!ev.ctrlKey && (screen === "play" || screen === "build") && settings.tilt !== false) { // a two-finger swipe: tilt
-        const dy = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaMode === 2 ? ev.deltaY * innerHeight : ev.deltaY;
-        renderer.tilt.by(dy * tiltRate(TILT_PER_PX));
-        return;
-    }
     if (ev.ctrlKey || !building()) return; // a pinch zooms instead
     wheel += ev.deltaY;
     if (Math.abs(wheel) >= 40) { cycle(Math.sign(wheel)); wheel = 0; }
@@ -1129,7 +1100,7 @@ function frame(now) {
     let ghost = null; // the place marker, also kept in `cursor` for tests
     if (building() && (selected !== HAND || drag || stroke)) {
         const cell = targetCell();
-        if (cell && game.world.inside(cell.x, cell.y)) ghost = { ...cell, id: drag?.id ?? selected, erase: selected === ERASER || stroke?.erase || held("KeyV") };
+        if (cell && game.world.inside(cell.x, cell.y)) ghost = { ...cell, id: drag?.id ?? selected, erase: selected === ERASER || stroke?.erase || held("KeyV"), moving: !!drag };
     }
     updateCoins();
     cursor = ghost;

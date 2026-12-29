@@ -14,8 +14,10 @@ import { UNITS, UNIT } from "../../frontend/v2/units.js";
 import { spawnCreature, CREATURES } from "../../frontend/v2/creatures.js";
 import { startWeather, WEATHER } from "../../frontend/v2/weather.js";
 
-import { DEFAULTS, PRESETS, SECTIONS, applyPreset, cleanSettings, matchPreset } from "../../frontend/v2/settings.js";
+import { DEFAULTS, PRESETS, SECTIONS, START, applyPreset, cleanSettings, matchPreset } from "../../frontend/v2/settings.js";
 
+/** Settings on the Little kid preset (fresh settings are the family's own: START). */
+const KID = () => cleanSettings(applyPreset({ ...DEFAULTS }, "kid"));
 const RULES = { ...DEFAULTS, playerHp: DEFAULTS.hearts * 2, night: DEFAULTS.nightLen, day: DEFAULTS.dayLen };
 const DT = 1 / 60;
 
@@ -335,7 +337,9 @@ test("long random games stay sane and fast", () => {
 test("settings: presets match themselves, Normal is the default game, damaged data is repaired", () => {
     for (const name of Object.keys(PRESETS)) assert.equal(matchPreset(applyPreset({ ...DEFAULTS }, name)), name);
     assert.equal(matchPreset(DEFAULTS), "normal");
-    assert.equal(matchPreset(cleanSettings(null)), "kid", "a new player starts on Little kid");
+    assert.deepEqual({ ...cleanSettings(null), hidden: undefined }, { ...DEFAULTS, ...START, hidden: undefined }, "a new player starts with the family's settings");
+    assert.equal(matchPreset(KID()), "kid");
+    assert.equal(cleanSettings({ tilt: true, tiltMax: 10 }).tilt, 10, "an old on/off tilt becomes the 10° tilt");
     const s = cleanSettings({ zSpeed: 99, zCount: "x", zombies: 1, zTarget: "moon", hidden: [3, 3, 999], junk: 1 });
     const max = SECTIONS.flatMap(x => x.items).find(i => i.key === "zSpeed").max;
     assert.equal(s.zSpeed, max);
@@ -345,7 +349,7 @@ test("settings: presets match themselves, Normal is the default game, damaged da
 
 test("Little kid: an idle player survives the nights and never loses", () => {
     for (const seed of [1, 2, 3]) {
-        const g = new Game(plain(seed), { seed, settings: cleanSettings(null) });
+        const g = new Game(plain(seed), { seed, settings: KID() });
         run(g, 400, () => { g.fx.length = 0; });
         assert.equal(g.state, "won", `seed ${seed}`);
         assert.ok(g.kills > 0, "the hero fights on his own");
@@ -805,7 +809,7 @@ test("a new random world has every block, a hero, and good and bad guys of every
         if (seed <= 3) assert.deepEqual(new World(w.cells, w.units).units, w.units, "a reload keeps every guy");
     }
     assert.ok(sorts.size > 40, `only ${sorts.size} sorts in 12 worlds`);
-    const g = new Game(generateWorld(1), { seed: 1, settings: cleanSettings(null) });
+    const g = new Game(generateWorld(1), { seed: 1, settings: KID() });
     run(g, 400, () => { g.fx.length = 0; });
     assert.ok(g.cleared && g.state === "playing", "the hero and friends beat the bad guys, and the game goes on");
 });
@@ -899,7 +903,7 @@ test("a random world also holds animals, each where it lives", () => {
 // ── The hand and the Monster Mixer ───────────────────────────────────
 
 const emptyWorld = () => new World(undefined, []);
-const playing = w => new Game(w, { seed: 5, settings: cleanSettings(null) });
+const playing = w => new Game(w, { seed: 5, settings: KID() });
 
 test("the hand picks a creature up, holds it still, and puts it down; a fish dropped on land goes back", () => {
     const w = emptyWorld();
@@ -924,7 +928,7 @@ test("the hand picks a creature up, holds it still, and puts it down; a fish dro
 });
 
 test("only one mixer fits on a map: placing another moves it; it is a tool, not on a page", () => {
-    const g = new Game(emptyWorld(), { mode: "build", seed: 1, settings: cleanSettings(null) });
+    const g = new Game(emptyWorld(), { mode: "build", seed: 1, settings: KID() });
     assert.ok(g.place(5, 5, B.MIXER));
     assert.ok(g.place(9, 9, B.MIXER));
     assert.equal(g.world.cells.filter(id => BLOCKS[id]?.mixer).length, 1);
@@ -1065,7 +1069,7 @@ test("the mixer makes friends and evil monsters", () => {
     for (let seed = 1; seed <= 40; seed++) {
         const w = emptyWorld();
         w.set(20, 20, B.MIXER);
-        const g = new Game(w, { seed, settings: cleanSettings(null) });
+        const g = new Game(w, { seed, settings: KID() });
         for (const type of ["cow", "dog"]) { const [e] = spawnCreature(g, type, { x: 10.5, y: 10.5 }, { team: "wild" }); g.grab(e); g.drop(e, 20.5, 19.6); }
         g.payCoin(g.mixer.sound);
         run(g, 3, keepAlive);
@@ -1077,7 +1081,7 @@ test("the mixer makes friends and evil monsters", () => {
 });
 
 test("the black hole: one per map, in the tools row; bones are a block on the Nature page", () => {
-    const g = new Game(emptyWorld(), { mode: "build", seed: 1, settings: cleanSettings(null) });
+    const g = new Game(emptyWorld(), { mode: "build", seed: 1, settings: KID() });
     assert.ok(g.place(5, 5, B.BLACK_HOLE));
     assert.ok(g.place(9, 9, B.BLACK_HOLE));
     assert.equal(g.world.cells.filter(id => id === B.BLACK_HOLE).length, 1);
@@ -1152,7 +1156,7 @@ test("anything at the very edge of the black hole's halo is never moved to a bro
     for (let seed = 1; seed < 25; seed++) {
         const w = emptyWorld();
         w.set(20, 20, B.BLACK_HOLE);
-        const g = new Game(w, { seed, settings: cleanSettings(null) });
+        const g = new Game(w, { seed, settings: KID() });
         g.player.x = 5.5; g.player.y = 5.5;
         const guys = ["eagle", "cow", "dog", "spider"].flatMap((t, i) => spawnCreature(g, t, { x: 20.5 + Math.cos(i * 1.7) * 2.6, y: 20.5 + Math.sin(i * 1.7) * 2.6 }, { team: "wild" }));
         g.pickups.push({ type: "heart", x: 20.5 + 2.39, y: 20.5, t: 18 });

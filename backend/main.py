@@ -11,6 +11,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import router as api_router
@@ -54,6 +55,13 @@ app.mount(
     StaticFiles(directory=str(_ext_sprites_dir)),
     name="custom_tiles",
 )
+
+# The address with nothing after it opens Mega Monsters (V2). The first game,
+# Mega Tanks, is still at /index.html.
+@app.get("/", include_in_schema=False)
+async def open_v2():
+    return RedirectResponse("/v2/")
+
 
 # Serve frontend static files — must be last so API routes take priority
 _frontend_dir = _project_root / "frontend"

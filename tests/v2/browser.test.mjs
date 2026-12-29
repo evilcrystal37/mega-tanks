@@ -39,10 +39,16 @@ async function withPage(path, run, size) {
     const p = await openPage(server.url + path, size);
     try { await run(p); } finally { await p.close(); }
 }
-const v2 = (name, run, size, kid) => test(name, { skip: !haveChrome && "Google Chrome is not installed" }, () => withPage("/v2/", async p => {
+const v2 = (name, run, size, kid, opts = {}) => test(name, { skip: !haveChrome && "Google Chrome is not installed" }, () => withPage("/v2/", async p => {
     await p.until("window.v2?.game");
     await p.ev("document.fonts.ready.then(() => 1)");
-    if (!kid) await p.ev("v2.preset('normal')");
+    // Fresh settings start tilted in 3D (settings.js START). Most tests work out screen positions on the
+    // flat view, so they start with the plain screen settings; a test that wants the tilt sets it.
+    if (!opts.fresh) {
+        await p.ev("Object.assign(v2.settings, { tilt: 0, zoom: 80, uiSize: 100, showMap: true, nightDark: 100 }), 0");
+        await p.ev(`v2.preset('${kid ? "kid" : "normal"}')`);
+        await p.until("v2.renderer.tilt.pitch === 0 && !v2.renderer.in3d");
+    }
     await run(p);
     assert.deepEqual(p.errors, []);
 }, size));
@@ -339,7 +345,7 @@ v2("building: the mouse at an edge scrolls the view fast, the hero stays still",
     await p.mouse("mouseMoved", await at("panel"));
     await sleep(100); x = await camX(); await sleep(300);
     assert.equal(await camX(), x, "over the block panel the view stays");
-    await p.down("ArrowDown"); await sleep(300); await p.up("ArrowDown");
+    await p.down("ArrowDown"); await sleep(700); await p.up("ArrowDown");
     assert.ok(await camY() > y0, "arrow keys scroll too");
     assert.equal(await p.ev("[v2.game.player.x, v2.game.player.y].join()"), hero, "the hero never moved");
     await p.shot("edge-scroll");
@@ -412,7 +418,11 @@ v2("building with creatures: good guys, bad guys, a hero, then a battle", async 
     assert.equal(await p.ev("v2.game.player.absent"), false, "with a hero you play");
 });
 
-test("the V1 title screen still works and links to V2", { skip: !haveChrome && "Google Chrome is not installed" }, () => withPage("/", async p => {
+test("the plain address opens V2", { skip: !haveChrome && "Google Chrome is not installed" }, () => withPage("/", async p => {
+    await p.until("location.pathname === '/v2/' && window.v2?.game");
+}));
+
+test("the V1 title screen still works and links to V2", { skip: !haveChrome && "Google Chrome is not installed" }, () => withPage("/index.html", async p => {
     await p.until("document.querySelector('#title-screen.active #link-v2')");
     await p.shot("v1-title");
     await p.click("document.querySelector('#btn-title-construct')");
@@ -448,6 +458,8 @@ v2("the black hole pulls a cow in, recycles a dog dropped on it, and gives out a
     await p.ev("v2.game.player.x = v2.game.hole().x, v2.game.player.y = v2.game.hole().y + 8, 0"); // the hero stands just past where things land, so the click takes it and it stays on screen
     await p.ev("v2.game.tossTreasure(v2.game.hole(), 'diamond'), 0");
     await p.until("v2.game.pickups.some(k => k.kind === 'diamond')", 3000);
+    // Bring the camera over the treasure, so it is in the middle of the screen, clear of the corners' buttons.
+    await p.ev("(() => { const k = v2.game.pickups.find(k => k.kind === 'diamond'), pl = v2.game.player; pl.x = k.x; pl.y = Math.min(41, k.y + 3); })(), 0");
     await sleep(300);
     await p.shot("black-hole-treasure");
     await settle(p);
@@ -700,13 +712,11 @@ v2("the hand moves creatures; in a game it feeds the Monster Mixer, which wants 
     await p.ev("document.getElementById('gallery').remove()");
 });
 
-v2("with the 3D view off, a two-finger swipe leans the flat picture back, and the mouse still points at the right place", async p => {
+v2("with the 3D view off, the tilt setting leans the flat picture back, and the mouse still points at the right place", async p => {
     await p.ev("v2.settings.view3d = false");
     await p.click(button("Play"));
     await p.until("v2.screen === 'play'");
-    const mid = await p.ev("(() => { const r = document.getElementById('stage').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()");
-    const wheel = dy => p.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: mid[0], y: mid[1], deltaX: 0, deltaY: dy });
-    for (let i = 0; i < 12; i++) await wheel(50);
+    await p.ev("v2.settings.tilt = 45");
     await p.until("v2.renderer.tilt.pitch === 45 && v2.renderer.tilted");
     assert.match(await p.ev("view.style.transform"), /rotateX\(45/);
     assert.ok(await p.ev("v2.renderer.up > 1.4 && v2.renderer.face > 20"), "the scene gets heights: things stand up and walls rise");
@@ -724,20 +734,15 @@ v2("with the 3D view off, a two-finger swipe leans the flat picture back, and th
         return worst;
     })()`);
     assert.ok(worst < 1, `the mouse maps to within a pixel (${worst})`);
-    for (let i = 0; i < 20; i++) await wheel(-50);
+    await p.ev("v2.settings.tilt = 0");
     await p.until("!v2.renderer.tilted && view.style.transform === ''");
     await p.until("v2.renderer.up === 1 && v2.renderer.face === 10"); // flat again: heights as before
-    await p.press("Escape");
-    await p.until("v2.screen === 'title'");
-    assert.equal(await p.ev("v2.renderer.tilt.target"), 0, "leaving the game levels the camera");
 });
 
 v2("tilted, the world turns into real 3D: cubes for blocks, standing cards for creatures, and the mouse picks the right spot", async p => {
     await p.click(button("Play"));
     await p.until("v2.screen === 'play'");
-    const mid = await p.ev("(() => { const r = document.getElementById('stage').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()");
-    const wheel = dy => p.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: mid[0], y: mid[1], deltaX: 0, deltaY: dy });
-    for (let i = 0; i < 12; i++) await wheel(50);
+    await p.ev("v2.settings.tilt = 45");
     await p.until("v2.renderer.in3d && v2.renderer.tilt.pitch === 45");
     await sleep(300);
     assert.equal(await p.ev("getComputedStyle(document.getElementById('view3d')).display"), "block");
@@ -751,28 +756,28 @@ v2("tilted, the world turns into real 3D: cubes for blocks, standing cards for c
         return Math.hypot(w.x - pl.x, w.y - pl.y);
     })()`);
     assert.ok(picked < 0.05, `the mouse finds the hero's feet (${picked})`);
-    for (let i = 0; i < 20; i++) await wheel(-50);
+    await p.ev("v2.settings.tilt = 0");
     await p.until("!v2.renderer.in3d && view.style.opacity === ''");
     assert.equal(await p.ev("getComputedStyle(document.getElementById('view3d')).display"), "none", "flat again: the normal view");
 });
 
-v2("the camera tilt settings: off, the most tilt, and a reversed swipe", async p => {
-    await p.click(button("Play"));
-    await p.until("v2.screen === 'play'");
+v2("a fresh start is tilted 10° in 3D on every screen, and a two-finger swipe does not change it", async p => {
+    assert.equal(await p.ev("v2.settings.tilt"), 10);
+    await p.until("v2.renderer.in3d && v2.renderer.tilt.pitch === 10", 8000);
+    assert.equal(await p.ev("v2.screen"), "title", "the title screen too");
     const mid = await p.ev("(() => { const r = document.getElementById('stage').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()");
     const wheel = dy => p.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: mid[0], y: mid[1], deltaX: 0, deltaY: dy });
-    await p.ev("v2.settings.tilt = false");
-    for (let i = 0; i < 6; i++) await wheel(50);
-    await sleep(200);
-    assert.equal(await p.ev("v2.renderer.tilt.target"), 0, "off: a swipe does nothing");
-    await p.ev("v2.settings.tilt = true, v2.settings.tiltMax = 20");
-    for (let i = 0; i < 12; i++) await wheel(50);
-    await p.until("v2.renderer.tilt.pitch === 20", 4000);
-    await p.ev("v2.settings.tiltReverse = true");
-    for (let i = 0; i < 6; i++) await wheel(50); // reversed: fingers up now comes back down
-    await p.until("v2.renderer.tilt.target === 0 && !v2.renderer.in3d", 4000);
-    for (const key of ["tilt", "tiltMax", "tiltSpeed", "tiltReverse", "view3d"]) assert.ok(await p.ev(`!!document.querySelector('[data-key="${key}"], #set-${key}, [name="${key}"]') || v2.SECTIONS?.some?.(s => s.items.some(i => i.key === "${key}")) || "${key}" in v2.settings`), `${key} is a setting`);
-});
+    for (const go of ["Play", "Build"]) {
+        if (go === "Build") { await p.press("Escape"); await p.until("v2.screen === 'title'"); }
+        await p.click(button(go));
+        await p.until(`v2.screen === '${go.toLowerCase()}'`);
+        for (let i = 0; i < 8; i++) await wheel(go === "Play" ? 50 : -50);
+        await sleep(300);
+        assert.ok(await p.ev("v2.renderer.tilt.pitch === 10 && v2.renderer.in3d"), `${go}: still 10°`);
+    }
+    assert.equal(await p.ev("v2.settings.zoom"), 68.66, "the family's settings are the start");
+    assert.equal(await p.ev("v2.settings.weather"), false);
+}, undefined, false, { fresh: true });
 
 v2("carrying shows a yellow mark where it lands, and a wall block carried onto the same wall builds it up", async p => {
     await p.click(button("Play"));

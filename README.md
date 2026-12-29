@@ -46,8 +46,10 @@ A browser-based game inspired by the NES classic **Battle City**. Design your ow
 
 ## V2: Mega Monsters
 
-The repository holds two games. **Mega Tanks** (V1) is at `/`. **Mega Monsters** (V2) is at
-[`/v2/`](http://localhost:8000/v2/), and each title screen links to the other. The same server runs both.
+The repository holds two games. **Mega Monsters** (V2) opens by default: [`/`](http://localhost:8000/) leads to
+`/v2/`. **Mega Tanks** (V1) is at `/index.html`, and each title screen links to the other. The same server runs both.
+A fresh V2 start uses the family's chosen settings (`START` in `frontend/v2/settings.js`); the presets still offer
+Little kid, Easy, Normal and Hard.
 
 In V2 you are a small blocky hero instead of a tank. Build a world, then play it and survive the nights.
 The title screen has three big buttons: *Play* plays the world you are working on, *Build* starts a new empty
@@ -180,17 +182,15 @@ so the whole screen is the world.
 - **New random worlds** (*Random* in the builder, or *Play* before you have built anything) hold every kind of
   block, one mixer near home, your hero, a few good guys nearby and a band of bad guys further out, picked from every sort, monsters and
   legends too, and a few animals, each where it lives. Beat every bad guy and the game goes on with days and zombies; the map shows bad guys as red dots and good guys as blue ones.
-- **Camera tilt and 3D view**: in a game, swipe up with two fingers on the touchpad (or drag two fingers up on a
-  touch screen) to tilt the camera, like Google Maps; swipe down to come back to the top view. Tilted, the world
+- **Camera tilt and 3D view**: the camera leans back by the *Camera tilt* setting (Settings, Screen; 10° to start,
+  0 looks straight down), on the title screen, in the builder and in games. Swiping does not change it. Tilted, the world
   turns into real 3D (`frontend/v2/view3d.js`, a prototype, using three.js saved in `frontend/v2/lib/`): solid blocks
   are cubes with their pictures on every side and shaded faces (tall furniture like the fridge is a taller box), and
   creatures, the hero, trees, cacti, the door and the mixer are solid cut-outs of their pictures (the picture in thin
   layers front to back, like items in block games); the floor is the usual drawing. Tilted further, the camera lowers and looks up to the
   horizon: a blue sky with the sun, drifting clouds, mountains and hills, and the ground going on past the map into
-  the haze. Nights darken it like the flat view and bring the moon and stars. The mouse, the hand and coins point into the 3D scene. Settings, Screen, *Camera tilt*: on or off, the most
-  tilt (10° to 60°, normally 45°), the swipe speed, a reversed swipe (for natural scrolling off), and *3D view when
-  tilted* (off: the flat picture just leans back, `frontend/v2/tilt.js`). The builder can tilt too. A new screen
-  starts level.
+  the haze. Nights darken it like the flat view and bring the moon and stars. The mouse, the hand and coins point into the 3D scene. Settings, Screen: *Camera tilt* (0° to 60°) and *3D view when tilted* (off: the flat picture just leans back,
+  `frontend/v2/tilt.js`).
 - **High walls**: wall blocks (planks, stone, brick, glass, the coloured blocks, dirt, snow, hay and more) build up
   to 4 high: place the same block again on it, or in a game carry one onto a wall of the same block. The eraser, the
   hand and breaking take one block off the top at a time. Heights are saved with the world.
