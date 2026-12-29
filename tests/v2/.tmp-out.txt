@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: building with creatures: good guys, bad guys, a hero, then a battle
+ok 1 - building with creatures: good guys, bad guys, a hero, then a battle
+  ---
+  duration_ms: 23767.38675
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 48397.782

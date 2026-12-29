@@ -1,0 +1,252 @@
+{
+ "ship": {
+  "from": 0.0,
+  "to": 0.24,
+  "part": "start"
+ },
+ "chip": {
+  "from": 0.0,
+  "to": 0.19,
+  "part": "start"
+ },
+ "thumb": {
+  "from": 0.0,
+  "to": 0.22,
+  "part": "start"
+ },
+ "phone": {
+  "from": 0.0,
+  "to": 0.26,
+  "part": "start"
+ },
+ "whale": {
+  "from": 0.03,
+  "to": 0.31,
+  "part": "glide"
+ },
+ "queen": {
+  "from": 0.06,
+  "to": 0.3,
+  "part": "glide"
+ },
+ "duck": {
+  "from": 0.58,
+  "to": 0.77,
+  "part": "end"
+ },
+ "ring": {
+  "from": 0.26,
+  "to": 0.5,
+  "part": "nasal"
+ },
+ "tree": {
+  "from": 0.22,
+  "to": 0.35,
+  "part": "vowel"
+ },
+ "sea": {
+  "from": 0.31,
+  "to": 0.46,
+  "part": "vowel"
+ },
+ "moon": {
+  "from": 0.12,
+  "to": 0.32,
+  "part": "vowel"
+ },
+ "blue": {
+  "from": 0.15,
+  "to": 0.29,
+  "part": "vowel"
+ },
+ "rain": {
+  "from": 0.1,
+  "to": 0.38,
+  "part": "vowel"
+ },
+ "day": {
+  "from": 0.13,
+  "to": 0.34,
+  "part": "vowel"
+ },
+ "boat": {
+  "from": 0.06,
+  "to": 0.22,
+  "part": "vowel"
+ },
+ "cow": {
+  "from": 0.17,
+  "to": 0.44,
+  "part": "vowel"
+ },
+ "out": {
+  "from": 0.13,
+  "to": 0.3,
+  "part": "vowel"
+ },
+ "coin": {
+  "from": 0.19,
+  "to": 0.38,
+  "part": "vowel"
+ },
+ "boy": {
+  "from": 0.09,
+  "to": 0.35,
+  "part": "vowel"
+ },
+ "saw": {
+  "from": 0.25,
+  "to": 0.4,
+  "part": "vowel"
+ },
+ "pie": {
+  "from": 0.17,
+  "to": 0.38,
+  "part": "vowel"
+ },
+ "car": {
+  "from": 0.19,
+  "to": 0.35,
+  "part": "voiced"
+ },
+ "fork": {
+  "from": 0.18,
+  "to": 0.32,
+  "part": "voiced"
+ },
+ "her": {
+  "from": 0.17,
+  "to": 0.34,
+  "part": "voiced"
+ },
+ "bird": {
+  "from": 0.17,
+  "to": 0.4,
+  "part": "voiced"
+ },
+ "fur": {
+  "from": 0.5,
+  "to": 0.72,
+  "part": "voiced"
+ },
+ "on": {
+  "from": 0.06,
+  "to": 0.48,
+  "part": "whole"
+ },
+ "egg": {
+  "from": 0.08,
+  "to": 0.51,
+  "part": "whole"
+ },
+ "cat": {
+  "from": 0.1,
+  "to": 0.53,
+  "part": "rime"
+ },
+ "van": {
+  "from": 0.3,
+  "to": 0.73,
+  "part": "rime"
+ },
+ "jam": {
+  "from": 0.33,
+  "to": 0.77,
+  "part": "rime"
+ },
+ "cap": {
+  "from": 0.14,
+  "to": 0.51,
+  "part": "rime"
+ },
+ "bag": {
+  "from": 0.09,
+  "to": 0.55,
+  "part": "rime"
+ },
+ "crab": {
+  "from": 0.3,
+  "to": 0.73,
+  "part": "rime"
+ },
+ "pin": {
+  "from": 0.39,
+  "to": 0.84,
+  "part": "rime"
+ },
+ "sit": {
+  "from": 0.23,
+  "to": 0.55,
+  "part": "rime"
+ },
+ "pig": {
+  "from": 0.13,
+  "to": 0.51,
+  "part": "rime"
+ },
+ "lip": {
+  "from": 0.12,
+  "to": 0.5,
+  "part": "rime"
+ },
+ "swim": {
+  "from": 0.26,
+  "to": 0.62,
+  "part": "rime"
+ },
+ "mop": {
+  "from": 0.15,
+  "to": 0.59,
+  "part": "rime"
+ },
+ "dog": {
+  "from": 0.13,
+  "to": 0.63,
+  "part": "rime"
+ },
+ "hot": {
+  "from": 0.16,
+  "to": 0.54,
+  "part": "rime"
+ },
+ "cup": {
+  "from": 0.23,
+  "to": 0.58,
+  "part": "rime"
+ },
+ "sun": {
+  "from": 0.42,
+  "to": 0.79,
+  "part": "rime"
+ },
+ "bug": {
+  "from": 0.1,
+  "to": 0.59,
+  "part": "rime"
+ },
+ "nut": {
+  "from": 0.12,
+  "to": 0.49,
+  "part": "rime"
+ },
+ "bus": {
+  "from": 0.34,
+  "to": 0.83,
+  "part": "rime"
+ },
+ "ten": {
+  "from": 0.09,
+  "to": 0.57,
+  "part": "rime"
+ },
+ "wet": {
+  "from": 0.12,
+  "to": 0.55,
+  "part": "rime"
+ },
+ "bed": {
+  "from": 0.13,
+  "to": 0.52,
+  "part": "rime"
+ }
+}

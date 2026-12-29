@@ -7,6 +7,7 @@ A browser-based game inspired by the NES classic **Battle City**. Design your ow
 ## Table of Contents
 
 - [Features](#features)
+- [V2: Mega Monsters](#v2-mega-monsters)
 - [Tech Stack](#tech-stack)
 - [Project Structure](#project-structure)
 - [Getting Started](#getting-started)
@@ -33,12 +34,197 @@ A browser-based game inspired by the NES classic **Battle City**. Design your ow
 
 - **Map Editor** — paint a 64×42 tile grid with a full palette of terrain types, save/load maps as JSON, and validate them before play
 - **Real-time Game Engine** — server-side game loop running at ~60 Hz, broadcasting state snapshots to the client over WebSocket
-- **Diverse Tile Set** — bricks, steel, water, forest, ice, lava, conveyors, mud, ramps, TNT chains, glass, auto-turrets, and more
+- **Diverse Tile Set** — bricks, steel, water, forest, ice, lava, conveyors, mud, ramps, TNT chains, nuclear bombs, indestructible crystals, glass, auto-turrets, and more
 - **Enemy AI** — four enemy archetypes with patrol and attack behaviors; AI scaffolding designed to be easily extended
 - **Tank Upgrades** — collect stars to increase bullet count, fire rate, and steel-piercing capability
 - **Companions & Special Mechanics** — chick companions, sandworms, golden eagle timers, money tiles, rainbow/mushroom pads, box progressions
 - **Audio & Sprite Atlas** — retro sound effects and a sprite atlas renderer with NES-style pixel art aesthetics
 - **Friendly Mode** — optional setting to disable friendly fire
+- **Camera Tilt** — swipe up or down with two fingers (trackpad or touch screen) during a game to lean the camera back, up to 45°, like Google Maps. Walls rise as blocks and trees float above their shadows; swipe back down to return to the flat top view. It changes only the picture, not the game (`frontend/cameraTilt.js`)
+
+---
+
+## V2: Mega Monsters
+
+The repository holds two games. **Mega Tanks** (V1) is at `/`. **Mega Monsters** (V2) is at
+[`/v2/`](http://localhost:8000/v2/), and each title screen links to the other. The same server runs both.
+
+In V2 you are a small blocky hero instead of a tank. Build a world, then play it and survive the nights.
+The title screen has three big buttons: *Play* plays the world you are working on, *Build* starts a new empty
+world, and *Edit* goes on with yours. `Esc` always leads back there. During a game the side panel is hidden,
+so the whole screen is the world.
+
+- **Made for small children first**: a new player starts on the *Little kid* preset. The hero fights on his own,
+  lives are unlimited, and there are only a few slow zombies. *Easy*, *Normal* and
+  *Hard* are one click away in Settings.
+- **Ground**: every new world gets a random ground look: grass, snow, desert, black sand, ice, volcanic rock,
+  swamp or red Mars dust. It is only a look; real lava, ice and water are blocks.
+- **Building**: 77 blocks on six picture pages, including *Home*: furniture to build and decorate a house. Drag a block onto the field, or pick it and press `C` at the mouse.
+  Hold `C` or the left mouse button to draw. Right-click or `V` removes.
+- **Tools**: a row above the buttons holds the *Eraser*, which removes what it is drawn or dropped on, and the
+  *Hand*, which lifts a placed creature or any block and puts it somewhere else. In a game the hand waits in the corner of the
+  screen: with it you pick up any creature, animal or zombie (not the hero) and carry it. Picking
+  a creature shouts its name, and picking a block or a tool says its name. While building no hero walks about; one appears only where you place it. In a game the world stays as you built it: nothing can be placed or removed.
+- **Creatures in your world**: while building, two more pages hold *Good guys* (your hero, knight, archer, pet raptor,
+  big strider) and *Bad guys* (zombies, raptor, spider, ghost). Good guys fight bad guys. With a bad guy
+  placed the world is a battle: nobody else comes until the bad guys are beaten. Then the game does not stop: it
+  goes on as a normal endless game, with days, and zombies at night. If the good guys all fall first, the game is
+  lost. Leave the hero out to just watch; the arrow keys then move the view.
+- **Animals**: a third page holds ordinary animals: piranhas, an orca and a blue whale (*Water*), birds and an eagle
+  (*Sky*), and a dog, cat, cow, pig, sheep, chickens and a horse (*Farm and pets*). Each goes only where it lives:
+  water animals in water, farm animals and pets on dry land, birds on any open cell. Pouring water under a farm
+  animal, or building a wall on any animal, takes it away. Animals are on nobody's side: nobody hurts them and they
+  hurt nobody, except piranhas, which nip anyone who steps into their water. The dog follows the hero, the farm
+  animals run from bad guys, the whale blows water and the orca jumps.
+- **Monsters and legends**: both pages also hold 17 horror monsters (Herobrine, The Rake, Verity, Falsity, Slenderman,
+  Stalker, Weeping Angel, Jacky the Clown and more) and, after a *Legends* line, 9 big legends (Leviathan, Kraken,
+  Ignis, Netherite Monstrosity, Tremorzilla, Warden, Siren Head, Wither, Ender Dragon). Both sides look the same: bad ones have red eyes and a
+  dark-red shadow, good ones light-blue eyes and a soft blue glow. Each fights its own way: Verity floats as a sweet
+  smiling yellow orb and only turns into its tall, evil self once something hits it; Falsity, its blue twin, grins and
+  floats through walls; Slenderman never walks but blinks closer and keeps away from torches; Siren Head's wail makes
+  everyone near slow; the Stalker and the Angel move only when nobody looks, Eyes in the Darkness is weak near light, the Warden finds what moves. 
+  Leviathan and Kraken bring their own pond.
+- **Play toolbox**: in a game, three small buttons at the bottom left: the eraser (click or sweep to take away a
+  creature or a block, never the hero), the hand (every game starts with it; it also picks up and moves the mixer and the black hole: click anywhere on
+  the machine or the hole's disc, then click where it goes), and the black hole (click an empty
+  spot to put it there or move it).
+- **Black Hole**: the *Hole* button in the tools row; one fits on a map. Its glowing halo, about 2½ tiles round,
+  is exactly how far it pulls; light bends under it and a tilted disc of fire turns round its core. In a game it
+  pulls in any creature or zombie inside the halo, harder the closer it is, and swallows it in a spiral. It tears every block in its field
+  out of the ground, nearest first (not obsidian or the mixer), and eats hearts, apples and shields lying there.
+  The hero is pulled too, but only spun round and thrown back out. Drop a monster or a block on it with the hand
+  to recycle it. What goes in comes out flying, always landing outside its field: something alive comes out as bones, which
+  crumble away after 3 seconds; an object (a block, a heart) as some other object, never bones. Instead of that, a
+  mixed monster gives a treasure about every other time (a normal monster only rarely, an object never): a
+  treasure that is on no page (diamond, ruby, emerald, sapphire, purple crystal, gold or silver coin, pearl, crown,
+  star gem, rainbow crystal, golden egg). Walk over a treasure or click it to collect it; the collection shows at
+  the top left and lasts one game (every game starts with none).
+- **Legends**: drag a treasure from the collection into the Monster Mixer along with a monster (or anything), pay
+  the right sound coin, and out comes a legend instead of a mix: always a friend, very strong, with a glowing aura.
+  Each treasure has its own (a Crystal Dragon from a diamond, a Ruby Phoenix from a ruby, and ten more, listed in
+  `frontend/v2/legends.js`). They are on no page, so they are only found by trying. A treasure taken back out of
+  the mixer goes back into the collection; one spat out after two wrong coins lands on the ground.
+- **Monster Mixer**: a machine with 2 funnels. It is the *Mixer* button in the tools row, next to the Eraser and the
+  Hand: click it and then the map, or drag it out. One fits on a map. In a game the mouse is a hand: it grabs any creature by its picture, or picks up any block (trees, stones,
+  the mixer itself) and puts it down elsewhere. Drag it, or just click once to pick it up and click again to put it
+  down. Drop creatures or blocks (a tree, TNT, a wall...) into the mixer. When it is full, its speaker says a
+  real three-letter word three times, slowly and clearly ("cat... cat... cat"; 100 words: CAT, DOG, SUN, FOX, HEN,
+  MAP, WEB, ZIP...), and five gold coins appear next to the hand, in big capital letters, all three-letter words.
+  The setting *Mixer: two-letter sounds too* (Game, off by default) also lets it ask for two-letter sounds (SH, EE,
+  AT...), said three times on their own, never with their word. The wrong coins share no letter with
+  the right one and never sound alike. Click the speaker to hear it again. A wrong coin sets off a red alarm: the machine shakes and its
+  siren spins for 2 seconds, then the coins come back shuffled and it says the sound again. After a second wrong
+  coin it spits out everything that went in, creatures flung out of its jaw and blocks landing nearby: start over. Drag the matching coin into the machine: lightning, red
+  goo, and out of its toothed chute comes one mixed monster that roars its name ("Fluffy Cowman!"). Most are
+  friends and glow green; about one in three is evil ("Evil Dread Cowman"), glows red and attacks you.
+  You can always tell what went in (`frontend/v2/genes.js`): every creature, zombie and block passes on its
+  signature features, the most telling first, and every part shows at least one. A cow gives spots, cow horns, a
+  pink muzzle, a tufted tail, hooves and a bell; a spider many legs, many eyes, pincers and a fuzzy abdomen; a
+  pumpkin a carved glowing head; a snow block a carrot nose and a top hat; books reading glasses; a spring
+  springs for feet; a bed a nightcap and floating "zzz"; a piano keys for teeth. The first part mostly picks the
+  body: blob, beast, two legs, many legs, centipede, serpent, floater, wings, fish, snail shell, hopper, a golem
+  of blocks, or an object come to life (a fridge, wardrobe, toy chest whose lid bites, toilet, TV, bed, sofa,
+  table, piano, bookshelf or TNT, on legs). Tall ones run from about ⅔ to 2½ times normal size.
+  A mixed monster is one whole creature (`frontend/v2/mutantArt.js`), not pieces of its parts. It has a mood:
+  cute (pastel, big shiny blinking eyes, blushing), creepy (pale, too many eyes or one huge one, a grin too wide, a
+  twitch), scary (dark, glowing slit eyes, fangs, drool, horns, spikes), or tall (tall and thin, long arms, an object for a
+  head, swaying). Tall ones are each built differently (`tallBuild` in `engine.js`): a thin body, bare bones, a long
+  coat and tie, a hooded robe, a hunch or huge shoulders; straight legs, bird-like bent legs, stilts, three legs, or
+  none at all, just trailing rags as it hovers; two arms or four; long or short legs, arms, body and neck; and a tone
+  (shadow grey, pale, rust, moss, ink blue, bark, violet or crimson). The head is one of 18: a street lamp, a TV full
+  of static, a radio, a bell, a birdcage, hands, an antlered skull, a pumpkin, a clock spinning too fast, a candle,
+  a smiling mask, a gramophone horn, a crescent moon, a ghost-lit lantern, a camera, a fishbowl, an umbrella or a
+  teapot. Friends are mostly cute, evil ones mostly scary, creepy or tall. It has a body: blob, beast,
+  two legs, many legs, serpent (some with three heads), floater (ghost or jellyfish) or wings (it flies). What
+  went in shapes it: a spider makes many legs likely, a bird wings, a fish fins or tentacles, a tree bark and
+  leaves, lava glowing cracks, ice crystals, TNT a fuse; its colours come from its parts, tuned to its mood. Its
+  size runs from tiny to colossal at up to ten times normal; colossal ones stride over walls and shake the ground.
+  Each is outlined in its mood's colour and shaded, so it stands out on any ground, and the air round it fits:
+  hearts and sparkles over a cute one, flies buzzing round a creepy one, smoke and embers over a scary one, fog at
+  a tall one's feet. Creepy walkers stoop, with arms hanging to the ground and a head tipped over.
+  Click a funnel to take a creature back out. The 50 sounds are digraphs (two letters, one sound) and common
+  short word endings.
+- **Monster weapons**: every mixed monster and legend carries a weapon (`frontend/v2/weapons.js`, drawn by
+  `weaponArt.js`). A weapon is an element (fire, lava, ice, snow, lightning, water, bubbles, acid, rock, wind,
+  sunlight, gold coins, candy, stars, hearts, rainbow, music, bees, ghosts, shadow, bones, webs, bombs, leaves,
+  feathers, or a builder: bricks, planks, stone, snow blocks, glass, hay, pumpkins, gold blocks), a way of firing
+  it (blaster, cannon, spray, breath, stream, ray, bomb thrown over walls, rain from the sky, burst all round,
+  homing swarm, boomerang, or for builders a wall), and sometimes a twist (Mega, Rapid, Twin, Bouncy, Homing,
+  Splitting): 2,057 weapons, each named the way a child says it ("Snow Cannon", "Mega Brick Stream", "Bee Swarm").
+  What the monster is made of and its mood pick the weapon: an ice monster mostly gets something cold, a cute one
+  hearts, candy or bubbles, a scary one fire or lightning. Fire and lava burn, ice and snow slow, bubbles, candy,
+  music and webs hold still, lightning jumps to the next bad guys, hearts mend friends nearby, water and wind
+  knock back. A monster fires its weapon by itself (more slowly, and an evil one softly at you). Weapons never
+  break blocks (TNT still goes off).
+- **Riding**: walk up to one of your own mixed monsters or legends: it stops and waits, and a "E RIDE!" bubble
+  pops up over it. Press E (or click the bubble, or a gamepad shoulder button): the hero jumps at its side,
+  scrambles up it hand over hand and drops into a red saddle ("YEE-HAW!"), and it squashes happily. The arrows
+  steer it, a little faster than it walks alone; fliers and giants go over walls. X (or F) fires its weapon,
+  aimed at the nearest bad guy ahead; breath and streams fire for as long as it is held. A rider's builder
+  weapon lays its blocks where the shots stop: a brick stream lays a row of bricks, a plank wall puts up a wall.
+  Hits on the rider land on the monster. E hops off to one side. If the monster is lost (erased, killed) the
+  rider tumbles off; the black hole spins a ridden monster round and throws it out, never eats it.
+- **Solid walls**: nobody walks, floats or is thrown through a block. Bad guys smash any block in their way except obsidian, which nothing breaks (not monsters, bombs or storms); good guys never do. Only the
+  Wither, the Ender Dragon and Falsity float over walls, and Slenderman blinks past them.
+- **Settings**: every part of the game, zombies, creatures, weather, blocks, and the screen (game scale, panel and
+  text size, sound). Changes work at once, also in a running game, and are kept in the browser. A pinch on the
+  touchpad (or `+` and `−`) zooms the map while building or playing.
+- **Hero**: `WASD` or arrows walk, `Space` or `X` fights, `F` shoots the bow, `Esc` goes to the title screen.
+- **Gamepad**: stick walks, A fights, Y shoots the bow, Start goes to the title screen. While building, B places
+  and X removes in front of you, and LB/RB change the block.
+- **Zombies**: shambler, runner, spitter and brute. They break walls to get to you.
+- **Weather**: wind, snowstorm, thunderstorm, tornado, fog and meteor shower. It affects everyone.
+- **Wild creatures**: raptor packs, striders, giant spiders, Slenderman and ghosts. Each one is a bad guy
+  (red `!`, hunts you) or a good guy (green arrow, hunts zombies) and changes its mind every few seconds.
+- **No limits**: place as many good guys, bad guys, legends and animals as you like.
+- **New random worlds** (*Random* in the builder, or *Play* before you have built anything) hold every kind of
+  block, one mixer near home, your hero, a few good guys nearby and a band of bad guys further out, picked from every sort, monsters and
+  legends too, and a few animals, each where it lives. Beat every bad guy and the game goes on with days and zombies; the map shows bad guys as red dots and good guys as blue ones.
+- **Camera tilt and 3D view**: in a game, swipe up with two fingers on the touchpad (or drag two fingers up on a
+  touch screen) to tilt the camera, like Google Maps; swipe down to come back to the top view. Tilted, the world
+  turns into real 3D (`frontend/v2/view3d.js`, a prototype, using three.js saved in `frontend/v2/lib/`): solid blocks
+  are cubes with their pictures on every side and shaded faces (tall furniture like the fridge is a taller box), and
+  creatures, the hero, trees, cacti, the door and the mixer are solid cut-outs of their pictures (the picture in thin
+  layers front to back, like items in block games); the floor is the usual drawing. Tilted further, the camera lowers and looks up to the
+  horizon: a blue sky with the sun, drifting clouds, mountains and hills, and the ground going on past the map into
+  the haze. Nights darken it like the flat view and bring the moon and stars. The mouse, the hand and coins point into the 3D scene. Settings, Screen, *Camera tilt*: on or off, the most
+  tilt (10° to 60°, normally 45°), the swipe speed, a reversed swipe (for natural scrolling off), and *3D view when
+  tilted* (off: the flat picture just leans back, `frontend/v2/tilt.js`). The builder can tilt too. A new screen
+  starts level.
+- **High walls**: wall blocks (planks, stone, brick, glass, the coloured blocks, dirt, snow, hay and more) build up
+  to 4 high: place the same block again on it, or in a game carry one onto a wall of the same block. The eraser, the
+  hand and breaking take one block off the top at a time. Heights are saved with the world.
+- **Monster Book**: a book icon sits at the top left in a game (`frontend/v2/book.js`). Drag a mixed monster or a
+  legend onto it with the hand (the icon lights up) to keep it: the book opens big, the monster appears on a new page
+  with sparkles, its name is written below it and said, and the book closes again. The monster stays in the game.
+  Click the icon to read the book: the arrow keys or the ◀ ▶ buttons turn the pages, 🔊 says the name, and the bin
+  takes a page out after a big yes/no. On its page each monster moves as if alive, as big as the page allows without
+  changing its shape. The game waits while the book is open. Pages are kept in this browser, at most 300.
+- **Where it lands**: while the hand carries a creature or a block in a game, a yellow mark shows where it will land
+  if let go now: a ring on the ground for a creature, a see-through yellow block (on top of a wall when it builds it
+  up) for a block. Over the mixer there is no mark: it goes in.
+- **Building view**: while building the hero stands still and only the view moves. Put the mouse at an edge of the
+  field, or past it out of the window, and the map scrolls fast; the arrow keys scroll too.
+- **Worlds**: saved in the browser. V2 can also open your V1 maps; it never changes them.
+
+V2 runs fully in the browser (`frontend/v2/`). `engine.js`, `creatures.js` and `weather.js` hold the rules,
+`monsters.js` and `monsterArt.js` hold the monsters, `units.js` lists the creatures you can place, `phonics.js`
+lists the mixer's sounds, `render.js` and `art.js` draw, and `main.js` handles the page and input. Every
+setting and preset is in `settings.js`.
+
+```bash
+node --test tests/v2/engine.test.mjs    # rules (Node 22+)
+node --test tests/v2/browser.test.mjs   # plays the game in Google Chrome
+node tests/v2/make-sounds.mjs           # remakes the mixer's sound clips (macOS, needs ffmpeg)
+```
+
+The sound clips in `frontend/v2/sounds/` are made from real recordings in `tests/v2/recordings/`: a two-letter sound
+is cut out of its word (`phonics.js`, field `word`) and the word itself is never played; a three-letter word is its
+whole recording (all free recordings from Wikimedia Commons, listed in `tests/v2/recordings/CREDITS.md`). Every clip says it three times, slowed a little so it is clear. They are free recordings from Wikimedia Commons, credited in
+`tests/v2/recordings/CREDITS.md` (CC BY-SA 3.0). The sound is cut out of its word at the times in
+`tests/v2/recordings/cuts.json`, which `python3 -I tests/v2/find-cuts.py` finds (add `--pictures DIR` to see each cut
+on a spectrogram; an entry marked `"hand": true` is kept as fixed by hand). Every clip is set to the same loudness.
+A word with no recording falls back to the Mac voice. To remake one sound, run `node tests/v2/make-sounds.mjs sh`.
 
 ---
 
@@ -195,7 +381,14 @@ The frontend connects to the backend over WebSocket and renders server-authorita
 | **Mud / Sand** | Reduces tank speed |
 | **Ramp** | Launches tanks into an airborne state |
 | **TNT / Special TNT** | Explodes on contact; chains to adjacent TNT |
+| **Nuclear Bomb** | Like TNT, but with a mushroom cloud and a circular blast 12 cells wide in every direction; chains with TNT and other bombs. Placed by hand only |
+| **Green Crystal** | Absolute wall: nothing destroys it (not even a nuclear blast) and nothing passes it, including giant and airborne tanks. It also shields whatever is behind it from explosions. Placed by hand only |
 | **Glass** | Multi-stage crack progression before breaking |
+| **Wormhole** (orange, blue) | Each 2×2 block is one portal. Place blocks in pairs per colour: the first two blocks of a colour in reading order link to each other, then the next two. A tank that drives onto one block comes out of the other at the same spot inside the block; a bullet leaves the other block in the same direction. A warped tank must step off before it can warp again. A block with no partner does nothing |
+| **Prism** | Solid, indestructible. A bullet that hits it splits in three: it keeps going straight and two new bullets leave to its left and right. Same owner and team. Grenades stop at it like at a wall |
+| **Mimic Brick** | 2×2 block that looks exactly like a brick. When a tank comes within 2 cells it blinks for 1 second, then the whole block wakes as one mimic that walks toward the player side, hurting on contact. A bullet on any cell wakes it at once and does not break it; once awake, one bullet breaks the whole block |
+| **Gum Blob** | 2×2 block, solid. One count per block: it swallows every bullet that hits any of its cells and shows how many it holds. On the 5th the whole block bursts into empty floor and spits the bullets out up, down, left, right, and once more the way the last bullet came. The block and one cell around it are sticky for 5 seconds and slow tanks |
+| **Tilt Plate** (4 arrows) | When any tank drives onto it, the whole arena tilts for 3 seconds: tanks, bullets and awake mimics are pushed in the arrow direction. The screen skews and shakes. The plate is dim and rests for 10 seconds |
 | **Auto-Turret** | 2×2 placement; fires automatically at enemies |
 | **Sandworm** | Snake-like roaming hazard |
 | **Rainbow / Mushroom / Chick pads** | Special progression tiles |

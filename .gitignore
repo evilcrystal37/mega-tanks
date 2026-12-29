@@ -39,3 +39,6 @@ ext_sprites/*.png
 # User-generated map saves, autosave, and custom tile definitions
 maps/
 
+
+# V2 browser test output
+tests/v2/.tmp/

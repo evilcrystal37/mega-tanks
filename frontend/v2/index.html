@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MEGA MONSTERS</title>
+  <meta name="description" content="Mega Monsters: build a world, fill it with monsters and heroes, and fight." />
+  <link rel="icon" href="data:," />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body data-screen="title">
+  <main id="stage">
+    <canvas id="view" aria-label="Game world"></canvas>
+
+    <div id="hud">
+      <div class="hud-left">
+        <canvas id="hearts" width="192" height="18" role="img" aria-label="Health"></canvas>
+        <div class="hud-line"><span id="hud-lives"></span><span id="hud-buffs"></span></div>
+        <div id="hud-treasures" class="hud-line" aria-label="Treasures collected"></div>
+        <div id="book-slot"></div>
+      </div>
+      <div class="hud-mid">
+        <div id="hud-phase"></div>
+        <span class="meter wide"><i id="phase-bar"></i></span>
+        <div id="hud-weather"></div>
+      </div>
+      <div class="hud-right"><div id="hud-score">0</div><div id="hud-best"></div></div>
+    </div>
+    <div id="build-hint">Build! No zombies here.</div>
+    <div id="banner" role="status" aria-live="polite"></div>
+    <div id="play-tools" role="toolbar" aria-label="Tools">
+      <div id="play-tool-row">
+        <button id="play-eraser" type="button" title="Eraser: click to take away" aria-label="Eraser"></button>
+        <button id="play-hand" type="button" title="Hand: pick up monsters" aria-label="Hand" aria-pressed="true"></button>
+        <button id="play-hole" type="button" title="Black hole: click to put it down" aria-label="Black hole"></button>
+      </div>
+      <div id="coins" aria-label="Coins"></div>
+    </div>
+    <div id="drag-icon" aria-hidden="true"></div>
+  </main>
+
+  <aside id="panel" aria-label="Blocks">
+    <div id="block-tabs" role="tablist" aria-label="Kinds of blocks and creatures"></div>
+    <div id="block-list" class="slots"></div>
+    <div id="block-info">
+      <div class="info-head"><strong id="info-name"></strong></div>
+      <p id="info-desc"></p>
+    </div>
+    <canvas id="minimap" width="192" height="126" aria-label="Map"></canvas>
+    <div id="tools" role="toolbar" aria-label="Tools"></div>
+    <div id="build-tools">
+      <input id="world-name" type="text" maxlength="18" placeholder="World name" aria-label="World name" autocomplete="off" />
+      <div class="row"><button id="btn-save">Save</button><button id="btn-undo">Undo</button><button id="btn-new" title="A new random world">Random</button><button id="btn-empty">Empty</button></div>
+      <div class="row"><button id="btn-play" class="go">Play</button><button id="btn-menu">Menu</button><button id="btn-settings" aria-label="Settings">⚙</button></div>
+    </div>
+  </aside>
+
+  <div id="menu" role="dialog" aria-modal="true"></div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

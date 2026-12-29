@@ -1,0 +1,63 @@
+/**
+ * store.js — V2 data kept in this browser: worlds, best score, settings, the Monster Book.
+ * V2 only ever reads V1 maps; it never writes to them.
+ */
+import { cleanSettings } from "./settings.js";
+import { deserialize, serialize, worldFromV1 } from "./world.js";
+
+const KEY = "mega_zombies_v2";
+
+function read() {
+    try {
+        const d = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+        return d && typeof d === "object" ? d : {};
+    } catch { return {}; }
+}
+
+function write(change) {
+    try { localStorage.setItem(KEY, JSON.stringify({ ...read(), ...change })); return true; } catch { return false; }
+}
+
+export const Store = {
+    loadSettings() { const d = read(); return cleanSettings(d.settings ?? (d.muted ? { sound: false } : null)); },
+    saveSettings(s) { return write({ settings: s }); },
+
+    get best() { return Number(read().best) || 0; },
+    /** Returns true when this is a new best score. */
+    submitScore(score) { if (score <= Store.best) return false; write({ best: score }); return true; },
+
+
+    /** The Monster Book's pages (see bookPages.js). */
+    book() { const b = read().book; return Array.isArray(b) ? b : []; },
+    saveBook(pages) { return write({ book: pages }); },
+
+    worldNames() { return Object.keys(read().worlds ?? {}).sort(); },
+    saveWorld(name, world) { return write({ worlds: { ...read().worlds, [name]: serialize(world) } }); },
+    loadWorld(name) { return deserialize(read().worlds?.[name]); },
+    deleteWorld(name) { const worlds = { ...read().worlds }; delete worlds[name]; write({ worlds }); },
+
+    /** The world on the building screen, kept between visits. */
+    saveDraft(name, world) { write({ draft: { name, data: serialize(world) } }); },
+    loadDraft() {
+        const d = read().draft;
+        if (!d) return null;
+        try { return { name: String(d.name ?? ""), world: deserialize(d.data) }; } catch { return null; }
+    },
+};
+
+async function getJson(path) {
+    const r = await fetch(path);
+    if (!r.ok) throw new Error(`The server answered ${r.status}.`);
+    return r.json();
+}
+
+export const V1Maps = {
+    async names() { return (await getJson("/api/maps")).maps.map(m => typeof m === "string" ? m : m.name).filter(n => n !== "custom_tiles"); },
+    async load(name) {
+        const [map, tiles] = await Promise.all([
+            getJson(`/api/maps/${encodeURIComponent(name)}`),
+            getJson("/api/tiles").then(d => Array.isArray(d) ? d : d.tiles ?? []).catch(() => []),
+        ]);
+        return worldFromV1(map.grid, tiles);
+    },
+};
