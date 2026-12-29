@@ -377,7 +377,7 @@ class SkeletonController:
                 for gc in range(c, c + 2):
                     if 0 <= gr < GRID_HEIGHT and 0 <= gc < GRID_WIDTH:
                         tid = engine.grid[gr][gc]
-                        if tid not in (BASE, GOLDEN_FRAME, BONE_FRAME):
+                        if tid not in (BASE, GOLDEN_FRAME, BONE_FRAME) and not get_tile(tid).indestructible:
                             engine.grid[gr][gc] = BONE_FRAME
         engine.events.append({"type": "sound", "sound": "powerup-appear"})
 

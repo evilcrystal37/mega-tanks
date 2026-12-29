@@ -158,8 +158,10 @@ function _currentTileId() {
 
 function _brushSpan() {
     const tid = _currentTileId();
-    if (tid < 100) return BRUSH_SIZE;
     const tObj = tiles.find(t => t.id === tid);
+    // Special tiles (wormholes, tilt plates, ...) are placed one cell at a time.
+    if (tObj && tObj.single_cell) return 1;
+    if (tid < 100) return BRUSH_SIZE;
     return tObj && tObj.extra_big ? 4 : BRUSH_SIZE;
 }
 
@@ -343,7 +345,7 @@ function _generateRandomMap() {
     const disabled = _getDisabledTileIds();
 
     // Tank-solid tile IDs — these block movement and should never fill corridors
-    const TANK_SOLID = new Set([1, 2, 3, 14, 15, 36]);
+    const TANK_SOLID = new Set([1, 2, 3, 14, 15, 36, 91, 92]);
 
     // Populate tile pools (timed tiles have no autoGen and are automatically skipped)
     const blockingTiles = [];   // Impassable to tanks (brick, steel, water, glass…)
@@ -807,7 +809,9 @@ export async function refreshMapList() {
 
 // These IDs are rendered as a 2×2 big block by _drawTileDetail.
 // To show the full sprite in a square preview, we draw all four quadrants.
-const _BIG_TILE_IDS = new Set([6, 14, 18, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41]);
+const _BIG_TILE_IDS = new Set([6, 14, 18, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 91, 92,
+    // special 2x2 sprites (the mimic brick, 96, stays a plain brick)
+    93, 94, 95, 97, 98, 99, 19, 22]);
 
 /**
  * Draw a single tile into `ctx` at (0,0) filling `canvasSize` px.

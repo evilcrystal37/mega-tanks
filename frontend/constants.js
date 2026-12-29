@@ -42,6 +42,8 @@ const _TOGGLE_LABELS = {
     tile_sahur: "SAHUR",
     tile_zzz: "ZZZ",
     tile_octopus: "OCTOPUS",
+    tile_nuke: "NUKE",
+    tile_crystal: "CRYSTAL",
 };
 
 /**

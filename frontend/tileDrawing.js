@@ -2,6 +2,7 @@
  * Shared map tile drawing (editor + in-game). Uses a context bag for caches/atlas.
  */
 import { drawGlassBoxShine } from "./tileDrawingCache.js";
+import { isSpecialTile, drawSpecialTile } from "./specialTileDrawing.js";
 import { drawSandTile, drawLavaTile, drawCustomTile, drawCustomSubCell, customTileSpanFromTile } from "./tileRenderer.js";
 
 function _drawSandTile(ctx, dx, dy, ds) { drawSandTile(ctx, dx, dy, ds); }
@@ -36,6 +37,10 @@ export function createPlayDrawBag(renderer) {
         },
         get mobileAnchorMap() {
             return self._mobileAnchorMap;
+        },
+        /** Live state for special tiles (mimic blink, gum counts, resting tilt plates). */
+        get special() {
+            return self.state?.special ?? null;
         },
         getCachedBigTile: (tid, ds) => self._getCachedBigTile(tid, ds),
         getCachedSmallTile: (tid, ds) => self._getCachedSmallTile(tid, ds),
@@ -73,6 +78,16 @@ export function drawTileCell(ctx, bag, tid, x, y, sz) {
             // Single-cell custom tile — no clip/translate needed, skip save/restore
             drawCustomTile(ctx, dx, dy, ds, tid, 1);
         }
+        return;
+    }
+
+    // Special 1-cell tiles: wormholes, prism, mimic brick, gum blob, tilt plates
+    if (isSpecialTile(tid)) {
+        drawSpecialTile(
+            ctx, bag.special ?? null, tid, dx, dy, ds, gridR, gridC,
+            (c, x, y, s) => drawTileCell(c, bag, 1, x, y, s),
+            !!bag.isEditor,
+        );
         return;
     }
 
@@ -140,6 +155,59 @@ export function drawTileCell(ctx, bag, tid, x, y, sz) {
             ctx.strokeStyle = `rgba(255, 224, 0, ${a})`;
             ctx.lineWidth = lw;
             ctx.strokeRect(-ds + lw / 2, -ds + lw / 2, ds * 2 - lw, ds * 2 - lw);
+        }
+        ctx.restore();
+        return;
+    }
+
+    // Nuclear bomb — cached base + pulsing toxic-green glow border
+    if (tid === 91) {
+        const cached = bag.getCachedBigTile(91, ds);
+        const sx = gridC % 2 === 0 ? 0 : ds;
+        const sy = gridR % 2 === 0 ? 0 : ds;
+        ctx.drawImage(cached, sx, sy, ds, ds, dx, dy, ds, ds);
+        ctx.save();
+        ctx.beginPath(); ctx.rect(dx, dy, ds, ds); ctx.clip();
+        ctx.translate(dx + (gridC % 2 === 0 ? ds : 0), dy + (gridR % 2 === 0 ? ds : 0));
+        const glowAlpha91 = 0.7 + Math.sin(Date.now() / 160) * 0.3;
+        for (const [lw, a] of [[ds * 0.30, 0.16], [ds * 0.22, 0.32], [ds * 0.14, 0.6], [ds * 0.08, glowAlpha91]]) {
+            ctx.strokeStyle = `rgba(120, 255, 60, ${a})`;
+            ctx.lineWidth = lw;
+            ctx.strokeRect(-ds + lw / 2, -ds + lw / 2, ds * 2 - lw, ds * 2 - lw);
+        }
+        ctx.restore();
+        return;
+    }
+
+    // Green crystal — cached faceted gem + sweeping shine + twinkling star
+    if (tid === 92) {
+        const cached = bag.getCachedBigTile(92, ds);
+        const sx = gridC % 2 === 0 ? 0 : ds;
+        const sy = gridR % 2 === 0 ? 0 : ds;
+        ctx.drawImage(cached, sx, sy, ds, ds, dx, dy, ds, ds);
+        ctx.save();
+        ctx.beginPath(); ctx.rect(dx, dy, ds, ds); ctx.clip();
+        const cX = dx + (gridC % 2 === 0 ? ds : 0);
+        const cY = dy + (gridR % 2 === 0 ? ds : 0);
+        const now92 = Date.now();
+        const cycle92 = (now92 % 2500) / 2500;
+        const sX92 = cX + (cycle92 * 3 - 1.5) * ds * 2;
+        const sg92 = ctx.createLinearGradient(sX92 - ds * 0.4, cY + ds, sX92 + ds * 0.4, cY - ds);
+        sg92.addColorStop(0, "rgba(255,255,255,0)");
+        sg92.addColorStop(0.5, "rgba(255,255,255,0.35)");
+        sg92.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = sg92; ctx.fillRect(dx, dy, ds, ds);
+        const tw92 = Math.max(0, Math.sin(now92 / 450));
+        if (tw92 > 0.02) {
+            const gx = cX - ds * 0.55, gy = cY - ds * 0.55;
+            const gl = ds * (0.12 + 0.2 * tw92), gw = gl * 0.18;
+            ctx.fillStyle = `rgba(255,255,255,${tw92 * 0.9})`;
+            ctx.beginPath();
+            ctx.moveTo(gx, gy - gl); ctx.lineTo(gx + gw, gy - gw);
+            ctx.lineTo(gx + gl, gy); ctx.lineTo(gx + gw, gy + gw);
+            ctx.lineTo(gx, gy + gl); ctx.lineTo(gx - gw, gy + gw);
+            ctx.lineTo(gx - gl, gy); ctx.lineTo(gx - gw, gy - gw);
+            ctx.closePath(); ctx.fill();
         }
         ctx.restore();
         return;

@@ -31,6 +31,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Game files (HTML, JS, CSS, sounds) change often while the games are worked on.
+# "no-cache" makes the browser ask every time whether a file changed (a quick
+# check with its ETag), so a normal reload always shows the newest version.
+@app.middleware("http")
+async def no_cache_game_files(request, call_next):
+    response = await call_next(request)
+    if not request.url.path.startswith("/api"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 # Mount API and WebSocket routers
 app.include_router(api_router)
 app.include_router(ws_router)

@@ -21,6 +21,7 @@ from .powerup_manager import PowerupManager
 from .sandworm_controller import SandwormController
 from .skeleton_controller import SkeletonController
 from .mobile_tile_controller import MobileTileController
+from .special_tiles import SpecialTiles
 from .explosion_manager import ExplosionManager
 from .collision import can_big_tank_crush
 from .map_model import Map, GRID_WIDTH, GRID_HEIGHT
@@ -41,16 +42,20 @@ from .tile_registry import (
     GLASS,
     GLASS_CRACK1,
     GLASS_CRACK2,
+    GUM_BLOB,
     MEGAGUN_BOX,
     MEGAGUN_BOX_IDS,
     MEGAGUN_PAD,
     MONEY_BOX,
     MONEY_BOX_IDS,
     MONEY_PAD,
+    MIMIC_BRICK,
     MUD,
     MUSHROOM_BOX,
     MUSHROOM_BOX_IDS,
     MUSHROOM_PAD,
+    NUCLEAR_BOMB,
+    PRISM,
     RAINBOW_BOX,
     RAINBOW_BOX_IDS,
     RAINBOW_PAD,
@@ -129,7 +134,7 @@ class GameEngine:
         self._defeat_bricks: List[tuple[int, int]] = []
         
         # TNT chain explosion queue
-        self._pending_tnt: List[tuple[int, int, int, int]] = []  # (row, col, ticks, radius)
+        self._pending_tnt: List[tuple[int, int, int, int, bool]] = []  # (row, col, ticks, radius, is_nuke)
         
         # Sandworm state (Snake-like)
         self.sandworm: dict = {
@@ -213,6 +218,7 @@ class GameEngine:
         self.skeleton_ctrl = SkeletonController(self)
         self.mobile_tile_ctrl = MobileTileController(self)
         self.explosion_manager = ExplosionManager(self)
+        self.special_tiles = SpecialTiles(self)
 
 
     # ------------------------------------------------------------------
@@ -454,6 +460,9 @@ class GameEngine:
 
             if tank.mega_gun_ticks > 0:
                 tank.mega_gun_ticks -= 1
+
+        # Special tiles: wormholes, tilt plates, mimic bricks, gum stickiness
+        self.special_tiles.tick()
 
         # Roaming mobile tiles before creature contact uses grid positions
         self.mobile_tile_ctrl.tick()
@@ -1440,7 +1449,8 @@ class GameEngine:
             for gr in range(r, r + 2):
                 for gc in range(c, c + 2):
                     if 0 <= gr < GRID_HEIGHT and 0 <= gc < GRID_WIDTH:
-                        if self.grid[gr][gc] != BASE and self.grid[gr][gc] != GOLDEN_FRAME:
+                        if (self.grid[gr][gc] != BASE and self.grid[gr][gc] != GOLDEN_FRAME
+                                and not get_tile(self.grid[gr][gc]).indestructible):
                             self._saved_eagle_tiles[(gr, gc)] = self.grid[gr][gc]
                             self.grid[gr][gc] = GOLDEN_FRAME
 
@@ -1687,6 +1697,14 @@ class GameEngine:
     # Movement
     # ------------------------------------------------------------------
 
+    def _box_touches_indestructible(self, r1: float, r2: float, c1: float, c2: float) -> bool:
+        """True if the box overlaps an indestructible tile (same cell range as the tile collision check)."""
+        for r in range(int(r1), int(r2) + 1):
+            for c in range(int(c1), int(c2) + 1):
+                if 0 <= r < GRID_HEIGHT and 0 <= c < GRID_WIDTH and get_tile(self.grid[r][c]).indestructible:
+                    return True
+        return False
+
     def _is_cell_passable_for_pathfinding(self, r_center: float, c_center: float, mover: Tank) -> bool:
         size = TANK_HALF * 2.0 if (mover.mushroom_ticks > 0 or mover.is_big) else TANK_HALF
         r1, r2 = r_center - size, r_center + size
@@ -1696,7 +1714,8 @@ class GameEngine:
             return False
 
         if mover.airborne_ticks > 0:
-            return True
+            # Airborne tanks fly over every tile except an indestructible one (green crystal)
+            return not self._box_touches_indestructible(r1, r2, c1, c2)
 
         for r in range(int(r1), int(r2) + 1):
             for c in range(int(c1), int(c2) + 1):
@@ -1756,6 +1775,7 @@ class GameEngine:
         r_int, c_int = int(tank.row), int(tank.col)
         if 0 <= r_int < GRID_HEIGHT and 0 <= c_int < GRID_WIDTH:
             speed_mult = get_tile(self.grid[r_int][c_int]).speed_mult
+            speed_mult *= self.special_tiles.sticky_mult(r_int, c_int)  # gum burst floor (tanks only)
 
         actual_speed = tank.speed * speed_mult
         new_row = tank.row + dr * actual_speed
@@ -1801,7 +1821,8 @@ class GameEngine:
 
         # Airborne bypasses tile and tank collisions
         if mover.airborne_ticks > 0:
-            return True
+            # Airborne tanks fly over every tile except an indestructible one (green crystal)
+            return not self._box_touches_indestructible(r1, r2, c1, c2)
 
         # 2. Tile collision (walkable tiles never block movement)
         for r in range(int(r1), int(r2) + 1):
@@ -1872,6 +1893,9 @@ class GameEngine:
                         break
                 if hit:
                     break
+
+            if not hit and tank.is_player and self.special_tiles.mimic_touching(tank):
+                hit = True
 
             if not hit:
                 continue
@@ -1963,8 +1987,12 @@ class GameEngine:
         if not tile.bullet_solid:
             return
 
+        if tile.id == MIMIC_BRICK:
+            self.special_tiles.on_mimic_hit(r, c)
+            return
+
         if tile.is_explosive:
-            self._detonate_tile(r, c, tile.explosion_radius)
+            self._detonate_tile(r, c, tile.explosion_radius, nuke=tile.id == NUCLEAR_BOMB)
             return
 
         if not tile.destructible:
@@ -2213,6 +2241,10 @@ class GameEngine:
                 self._on_bullet_gone(bullet)
                 continue
 
+            # Wormhole travel (and prism marker upkeep)
+            if not bullet.is_missile:
+                self.special_tiles.bullet_step(bullet)
+
             # Sun missile: update target live and explode on arrival
             if bullet.is_missile:
                 new_target = self._find_nearest_skeleton_or_worm(bullet.row, bullet.col)
@@ -2244,6 +2276,12 @@ class GameEngine:
             # Tile collision
             tile = get_tile(self.grid[r][c])
             if tile.bullet_solid:
+                if self.grid[r][c] == PRISM and self.special_tiles.bullet_hits_prism(bullet, r, c):
+                    continue  # split into three (or passing through its own split cell)
+                if self.grid[r][c] == GUM_BLOB:
+                    # Swallowed: the shooter's bullet slot is freed inside gum_absorb
+                    self.special_tiles.gum_absorb(bullet, r, c)
+                    continue
                 if self.grid[r][c] == SUNFLOWER:
                     # Bumper reflection
                     if bullet.direction == "up":
@@ -2371,6 +2409,8 @@ class GameEngine:
             for b2 in alive_bullets[i + 1:]:
                 if not b2.alive:
                     continue
+                if b1.group_id and b1.group_id == b2.group_id and b1.group_ticks > 0 and b2.group_ticks > 0:
+                    continue  # prism split / gum burst siblings start on top of each other
                 if abs(b1.row - b2.row) < 0.6 and abs(b1.col - b2.col) < 0.6:
                     mid_row = (b1.row + b2.row) / 2
                     mid_col = (b1.col + b2.col) / 2
@@ -2476,7 +2516,12 @@ class GameEngine:
     # ------------------------------------------------------------------
 
     def _add_explosion(self, row: float, col: float, kind: str = "normal", radius: int = 0) -> None:
-        ticks = 50 if kind == "super_tnt" else 15
+        if kind == "nuke":
+            ticks = 150  # 2.5 s mushroom cloud; the frontend animation uses the same length
+        elif kind == "super_tnt":
+            ticks = 50
+        else:
+            ticks = 15
         self.explosions.append({"row": row, "col": col, "ticks": ticks, "kind": kind, "radius": radius})
 
     def _tick_explosions(self) -> None:
@@ -2663,12 +2708,61 @@ class GameEngine:
                         self.player_lives -= 1
                         self._player_respawn_timer = 180
 
-    def _detonate_tile(self, r: int, c: int, radius: int = 2) -> None:
+    @staticmethod
+    def _blast_blocked(center_r: float, center_c: float, nr: int, nc: int, shields: set) -> bool:
+        """True if cell (nr, nc) is a shield tile or lies behind one, seen from the blast centre.
+
+        Walks the straight line from the blast centre to the cell centre in half-cell steps.
+        """
+        if (nr, nc) in shields:
+            return True
+        tr, tc = nr + 0.5, nc + 0.5
+        steps = max(1, int(math.hypot(tr - center_r, tc - center_c) * 2))
+        for i in range(1, steps):
+            f = i / steps
+            cell = (math.floor(center_r + (tr - center_r) * f), math.floor(center_c + (tc - center_c) * f))
+            if cell in shields:
+                return True
+        return False
+
+    def _clear_nuke_block(self, r: int, c: int) -> tuple[int, int]:
+        """Empty the 2×2 nuclear bomb block that contains (r, c); return its top-left cell.
+
+        Big tiles are always placed on even rows and columns, so the block anchor is
+        the cell rounded down to even coordinates.
+        """
+        ar, ac = r - r % 2, c - c % 2
+        for br in (ar, ar + 1):
+            for bc in (ac, ac + 1):
+                if 0 <= br < GRID_HEIGHT and 0 <= bc < GRID_WIDTH and self.grid[br][bc] == NUCLEAR_BOMB:
+                    self.grid[br][bc] = EMPTY
+        return ar, ac
+
+    def _detonate_tile(self, r: int, c: int, radius: int = 2, nuke: bool = False) -> None:
+        """Blow up the explosive tile at (r, c).
+
+        TNT blasts a square of ``radius`` cells around the tile. A nuclear bomb
+        (``nuke=True``) goes off once for its whole 2×2 block and blasts a circle of
+        ``radius`` cells around the block centre.
+        """
         if not (0 <= r < GRID_HEIGHT and 0 <= c < GRID_WIDTH):
             return
             
         self.grid[r][c] = EMPTY
-        if radius > 2:
+        row_range = range(r - radius, r + radius + 1)
+        col_range = range(c - radius, c + radius + 1)
+        center_r, center_c = r + 0.5, c + 0.5
+        if nuke:
+            ar, ac = self._clear_nuke_block(r, c)
+            center_r, center_c = ar + 1.0, ac + 1.0
+            row_range = range(ar + 1 - radius, ar + 1 + radius)
+            col_range = range(ac + 1 - radius, ac + 1 + radius)
+            self._add_explosion(center_r, center_c, kind="nuke", radius=radius)
+            # The client synthesizes "nuke-explosion"; the stacked booms are the fallback.
+            self.events.append({"type": "sound", "sound": "nuke-explosion"})
+            for _ in range(3):
+                self.events.append({"type": "sound", "sound": "enemy-explosion"})
+        elif radius > 2:
             self._add_explosion(r + 0.5, c + 0.5, kind="super_tnt", radius=radius)
             # Three overlapping clones → louder, distinct boom for super TNT
             for _ in range(3):
@@ -2677,15 +2771,32 @@ class GameEngine:
             self._add_explosion(r + 0.5, c + 0.5)
             self.events.append({"type": "sound", "sound": "enemy-explosion"})
         
-        for nr in range(r - radius, r + radius + 1):
-            for nc in range(c - radius, c + radius + 1):
+        # Indestructible tiles (green crystal) stop the blast: they survive, and every cell
+        # in their shadow, seen from the blast centre, is left untouched.
+        shields = {
+            (sr, sc)
+            for sr in row_range for sc in col_range
+            if 0 <= sr < GRID_HEIGHT and 0 <= sc < GRID_WIDTH and get_tile(self.grid[sr][sc]).indestructible
+        }
+
+        for nr in row_range:
+            for nc in col_range:
                 if 0 <= nr < GRID_HEIGHT and 0 <= nc < GRID_WIDTH:
+                    # A nuclear blast is a circle, measured between cell centres
+                    if nuke and math.hypot(nr + 0.5 - center_r, nc + 0.5 - center_c) > radius:
+                        continue
+                    if shields and self._blast_blocked(center_r, center_c, nr, nc, shields):
+                        continue
                     # Tile destruction
                     ntile = get_tile(self.grid[nr][nc])
-                    if ntile.is_explosive:
+                    if ntile.id == NUCLEAR_BOMB:
+                        # Queue the whole 2×2 bomb once, so it makes one mushroom cloud, not four
+                        bar, bac = self._clear_nuke_block(nr, nc)
+                        self._pending_tnt.append((bar, bac, 10, ntile.explosion_radius, True))
+                    elif ntile.is_explosive:
                         # Add to pending instead of instant recursion
                         self.grid[nr][nc] = EMPTY # Prevent re-queueing
-                        self._pending_tnt.append((nr, nc, 10, ntile.explosion_radius)) # 10 tick delay (~160ms)
+                        self._pending_tnt.append((nr, nc, 10, ntile.explosion_radius, False)) # 10 tick delay (~160ms)
                     elif ntile.destructible and self.grid[nr][nc] not in BIG_BOX_OR_PAD_IDS:
                         if ntile.is_base:
                             if self.golden_eagle_ticks > 0:
@@ -2796,11 +2907,11 @@ class GameEngine:
 
     def _tick_tnt(self) -> None:
         new_pending = []
-        for r, c, ticks, radius in self._pending_tnt:
+        for r, c, ticks, radius, is_nuke in self._pending_tnt:
             if ticks <= 0:
-                self._detonate_tile(r, c, radius)
+                self._detonate_tile(r, c, radius, nuke=is_nuke)
             else:
-                new_pending.append((r, c, ticks - 1, radius))
+                new_pending.append((r, c, ticks - 1, radius, is_nuke))
         self._pending_tnt = new_pending
 
     # ------------------------------------------------------------------
@@ -2829,7 +2940,7 @@ class GameEngine:
             for nc in range(int(c1), int(c2) + 1):
                 if 0 <= nr < GRID_HEIGHT and 0 <= nc < GRID_WIDTH:
                     ntile = get_tile(self.grid[nr][nc])
-                    if ntile.walkable:
+                    if ntile.walkable or ntile.indestructible:
                         continue
                     can_destroy = ntile.tank_solid and (ntile.destructible or force)
                     if (tank.mushroom_ticks > 0 or tank.is_big) and ntile.tank_solid and not ntile.walkable:
@@ -2983,6 +3094,7 @@ class GameEngine:
             "bombs": self.bombs,
             "magnets": self.magnets,
             "sahur_runners": self.sahur_runners,
+            "special": self.special_tiles.export_state(),
         }
 
     async def _emit(self, state: dict) -> None:

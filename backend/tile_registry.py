@@ -51,6 +51,11 @@ class TileType:
     random_gen: dict[str, Any] | None = None  # e.g. {"weight": 8} or {"type": "turret_2x2"}
     settings_toggle_key: str | None = None
     display_glyph: str | None = None  # optional UI glyph for editor / client
+    # Absolute wall: no bullet, blast, big tank, power-up or airborne tank destroys or passes it,
+    # and it shields what is behind it from explosions (green crystal).
+    indestructible: bool = False
+    # Editor places this tile one cell at a time (default built-ins use a 2x2 brush).
+    single_cell: bool = False
 
 
 # TileType property categories (docs / sprite editor): Identity (id,name,label,color);
@@ -162,6 +167,29 @@ OCTOPUS_PAD = 87
 OCTOPUS_CRACK2 = 88
 OCTOPUS_CRACK1 = 89
 OCTOPUS_BOX = 90
+NUCLEAR_BOMB = 91
+GREEN_CRYSTAL = 92
+
+# New special tiles. IDs 19 and 22 were unused gaps; 93-99 are the next free built-in IDs.
+# Only 7 IDs exist in 93-99 but the set needs 9 (four tilt plates, one per direction).
+WORMHOLE_ORANGE = 93
+WORMHOLE_BLUE = 94
+PRISM = 95
+MIMIC_BRICK = 96
+GUM_BLOB = 97
+TILT_PLATE_UP = 98
+TILT_PLATE_DOWN = 99
+TILT_PLATE_LEFT = 19
+TILT_PLATE_RIGHT = 22
+
+WORMHOLE_IDS = frozenset({WORMHOLE_ORANGE, WORMHOLE_BLUE})
+TILT_PLATE_DIRS = {
+    TILT_PLATE_UP: "up",
+    TILT_PLATE_DOWN: "down",
+    TILT_PLATE_LEFT: "left",
+    TILT_PLATE_RIGHT: "right",
+}
+TILT_PLATE_IDS = frozenset(TILT_PLATE_DIRS)
 
 
 GLASS_IDS = {GLASS, GLASS_CRACK1, GLASS_CRACK2}
@@ -244,6 +272,8 @@ def _enrich_builtin_tiles() -> None:
         (RAINBOW_BOX, "tile_rainbow_box", {"type": "powerup_2x2"}),
         (CHICK_BOX, "tile_chick_box", {"type": "powerup_2x2"}),
         (SPECIAL_TNT, "tile_spec_tnt", {"weight": 1}),
+        (NUCLEAR_BOMB, "tile_nuke", None),
+        (GREEN_CRYSTAL, "tile_crystal", None),
         (MONEY_PAD, "tile_money", None),
         (SUN_PAD, "tile_sun", None),
         (MEGAGUN_PAD, "tile_megagun", None),
@@ -366,6 +396,8 @@ def tile_type_to_dict(t: TileType) -> dict:
         "random_gen": t.random_gen,
         "settings_toggle_key": t.settings_toggle_key,
         "display_glyph": t.display_glyph,
+        "indestructible": t.indestructible,
+        "single_cell": t.single_cell,
     }
 
 

@@ -63,6 +63,82 @@ export function renderBigTileStatic(ctx, tid, ds) {
             ctx.moveTo(ds * i, ds * 0.3); ctx.lineTo(ds * i, ds);
         }
         ctx.stroke();
+    } else if (tid === 91) {
+        // Nuclear bomb: hazard-yellow crate, hazard stripes, radiation trefoil
+        ctx.fillStyle = "#f9d71c";
+        ctx.fillRect(-ds, -ds, ds * 2, ds * 2);
+        const bandH = ds * 0.3;
+        for (const by of [-ds, ds - bandH]) {
+            ctx.save();
+            ctx.beginPath(); ctx.rect(-ds, by, ds * 2, bandH); ctx.clip();
+            ctx.fillStyle = "#111111";
+            ctx.fillRect(-ds, by, ds * 2, bandH);
+            ctx.fillStyle = "#f9d71c";
+            const sw = ds * 0.25;
+            for (let x = -ds - bandH; x < ds + bandH; x += sw * 2) {
+                ctx.beginPath();
+                ctx.moveTo(x, by + bandH); ctx.lineTo(x + sw, by + bandH);
+                ctx.lineTo(x + sw + bandH, by); ctx.lineTo(x + bandH, by);
+                ctx.closePath(); ctx.fill();
+            }
+            ctx.restore();
+        }
+        ctx.fillStyle = "#111111";
+        const rIn = ds * 0.2, rOut = ds * 0.62, sixty = Math.PI / 3;
+        for (let k = 0; k < 3; k++) {
+            const mid = -Math.PI / 2 + k * (Math.PI * 2 / 3);
+            ctx.beginPath();
+            ctx.arc(0, 0, rOut, mid - sixty / 2, mid + sixty / 2);
+            ctx.arc(0, 0, rIn, mid + sixty / 2, mid - sixty / 2, true);
+            ctx.closePath(); ctx.fill();
+        }
+        ctx.beginPath(); ctx.arc(0, 0, ds * 0.12, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#111111";
+        ctx.lineWidth = Math.max(1, ds * 0.08);
+        ctx.strokeRect(-ds + ctx.lineWidth / 2, -ds + ctx.lineWidth / 2, ds * 2 - ctx.lineWidth, ds * 2 - ctx.lineWidth);
+    } else if (tid === 92) {
+        // Green crystal: faceted emerald gem on a dark green solid block
+        ctx.fillStyle = "#0b3d24";
+        ctx.fillRect(-ds, -ds, ds * 2, ds * 2);
+        const gemPoly = (pts, col) => {
+            ctx.fillStyle = col;
+            ctx.beginPath();
+            ctx.moveTo(pts[0] * ds, pts[1] * ds);
+            for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i] * ds, pts[i + 1] * ds);
+            ctx.closePath(); ctx.fill();
+        };
+        // Outer ring facets: top/left light, bottom/right dark
+        gemPoly([-0.45, -0.8, 0.45, -0.8, 0.22, -0.4, -0.22, -0.4], "#6ff0a8");
+        gemPoly([0.45, -0.8, 0.8, -0.45, 0.4, -0.22, 0.22, -0.4], "#1fbf6a");
+        gemPoly([0.8, -0.45, 0.8, 0.45, 0.4, 0.22, 0.4, -0.22], "#0f7a43");
+        gemPoly([0.8, 0.45, 0.45, 0.8, 0.22, 0.4, 0.4, 0.22], "#0c5f35");
+        gemPoly([0.45, 0.8, -0.45, 0.8, -0.22, 0.4, 0.22, 0.4], "#0f7a43");
+        gemPoly([-0.45, 0.8, -0.8, 0.45, -0.4, 0.22, -0.22, 0.4], "#1fbf6a");
+        gemPoly([-0.8, 0.45, -0.8, -0.45, -0.4, -0.22, -0.4, 0.22], "#6ff0a8");
+        gemPoly([-0.8, -0.45, -0.45, -0.8, -0.22, -0.4, -0.4, -0.22], "#d6ffe9");
+        // Table: light top-left half, mid bottom-right half
+        gemPoly([-0.22, -0.4, 0.22, -0.4, 0.4, -0.22, -0.4, 0.22, -0.4, -0.22], "#6ff0a8");
+        gemPoly([0.4, -0.22, 0.4, 0.22, 0.22, 0.4, -0.22, 0.4, -0.4, 0.22], "#1fbf6a");
+        // Facet lines
+        ctx.strokeStyle = "#0a4a2a";
+        ctx.lineWidth = Math.max(1, ds * 0.04);
+        ctx.beginPath();
+        const ring = [[-0.45, -0.8, -0.22, -0.4], [0.45, -0.8, 0.22, -0.4], [0.8, -0.45, 0.4, -0.22], [0.8, 0.45, 0.4, 0.22], [0.45, 0.8, 0.22, 0.4], [-0.45, 0.8, -0.22, 0.4], [-0.8, 0.45, -0.4, 0.22], [-0.8, -0.45, -0.4, -0.22], [-0.4, 0.22, 0.4, -0.22]];
+        for (const s of ring) { ctx.moveTo(s[0] * ds, s[1] * ds); ctx.lineTo(s[2] * ds, s[3] * ds); }
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-0.45 * ds, -0.8 * ds); ctx.lineTo(0.45 * ds, -0.8 * ds); ctx.lineTo(0.8 * ds, -0.45 * ds);
+        ctx.lineTo(0.8 * ds, 0.45 * ds); ctx.lineTo(0.45 * ds, 0.8 * ds); ctx.lineTo(-0.45 * ds, 0.8 * ds);
+        ctx.lineTo(-0.8 * ds, 0.45 * ds); ctx.lineTo(-0.8 * ds, -0.45 * ds); ctx.closePath();
+        ctx.stroke();
+        // Glints
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath(); ctx.arc(-0.3 * ds, -0.55 * ds, ds * 0.07, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(-0.6 * ds, -0.2 * ds, ds * 0.04, 0, Math.PI * 2); ctx.fill();
+        // Dark border
+        ctx.strokeStyle = "#062a18";
+        ctx.lineWidth = Math.max(1, ds * 0.08);
+        ctx.strokeRect(-ds + ctx.lineWidth / 2, -ds + ctx.lineWidth / 2, ds * 2 - ctx.lineWidth, ds * 2 - ctx.lineWidth);
     } else if (tid === 23) {
         ctx.font = `${ds * 1.5}px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif`;
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -332,6 +408,7 @@ export function createEditorTileDrawBag(atlas, tileCache, getTiles, getGrid) {
             return getGrid();
         },
         mobileAnchorMap: null,
+        isEditor: true,
         getCachedBigTile: (tid, ds) => getOrBuildBigTile(tileCache, tid, ds),
         getCachedSmallTile: (tid, ds) => getOrBuildSmallTile(tileCache, tid, ds),
         drawGlassBoxShine,

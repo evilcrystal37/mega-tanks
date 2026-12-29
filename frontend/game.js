@@ -13,7 +13,9 @@ import { renderBullets, renderExplosions, renderLetterEffects } from "./effectRe
 import { renderTanks } from "./tankRenderer.js";
 import { drawSandTile, drawLavaTile, drawCustomTile } from "./tileRenderer.js";
 import { drawTileCell, createPlayDrawBag } from "./tileDrawing.js";
+import { drawSpecialOverlays, applyTiltTransform } from "./specialTileDrawing.js";
 import { computeViewport, getCellZoom, resizeCanvas } from "./viewport.js";
+import { CameraTilt, MAX_PITCH_DEG, WALL_HEIGHT, TREE_HEIGHT } from "./cameraTilt.js";
 
 const FALLBACK_TILE_COLORS = {};
 
@@ -45,6 +47,17 @@ class GameRenderer {
         this._atlas = new SpriteAtlas();
         this._tileCache = new Map();
         this._tankSoundState = null; // "moving" | "idle" | "dead"
+
+        // Camera pitch (two-finger swipe). While pitched the canvas is a larger
+        // "tilt buffer" leaned back with CSS; tall tiles are lifted in-canvas.
+        this.cameraTilt = new CameraTilt();
+        this._tiltMode = false;
+        this._tiltGeom = null;
+        this._tiltCss = "";
+        this._frameW = 0;
+        this._frameH = 0;
+        this._raisedTids = new Set();
+        this._layers = {};
     }
 
     async startGame(mapName, sessionId = "default", settings = null) {
@@ -67,6 +80,7 @@ class GameRenderer {
             this._tileColors = { ...FALLBACK_TILE_COLORS };
             this._tilesMap = {};
         }
+        this._raisedTids = this._buildRaisedTids(this._tilesMap);
 
         await Api.startGame(mapName, "construction_play", sessionId, settings);
 
@@ -82,6 +96,8 @@ class GameRenderer {
         this._stopLoop();
         if (this.socket) { this.socket.close(); this.socket = null; }
         this._unbindInput();
+        this.cameraTilt.reset();
+        if (this._tiltMode) { this._tiltMode = false; this._resize(); }
         audioManager.stopAll();
         Api.stopGame().catch(() => { });
     }
@@ -137,12 +153,153 @@ class GameRenderer {
         const zoom = this._getCellZoom();
         const sized = resizeCanvas(this.canvas, GRID_W, GRID_H, zoom);
         this._cell = sized.cell;
+        this._frameW = sized.width;
+        this._frameH = sized.height;
+        const st = this.canvas.style;
+
+        if (this._tiltMode) {
+            // Larger buffer, positioned so the frame sits inside it and leaned
+            // back around the frame centre with a CSS 3D transform.
+            const g = CameraTilt.bufferGeometry(sized.width, sized.height);
+            this._tiltGeom = g;
+            this.canvas.width = g.width;
+            this.canvas.height = g.height;
+            st.width = `${g.width}px`;
+            st.height = `${g.height}px`;
+            st.position = "absolute";
+            st.left = `${g.left}px`;
+            st.top = `${g.top}px`;
+            st.border = "0";
+            st.transformOrigin = `${g.originX}px ${g.originY}px`;
+            this._tiltCss = "";
+            return;
+        }
+
+        this._tiltGeom = null;
+        this._tiltCss = "";
+        st.position = st.left = st.top = st.border = st.transformOrigin = st.transform = "";
 
         // Canvas fills the container 1:1 (no CSS down-scaling).
         this.canvas.width = sized.width;
         this.canvas.height = sized.height;
-        this.canvas.style.width = `${sized.width}px`;
-        this.canvas.style.height = `${sized.height}px`;
+        st.width = `${sized.width}px`;
+        st.height = `${sized.height}px`;
+    }
+
+    /** Tiles drawn as raised blocks when the camera is pitched: solid to tanks and bullets. */
+    _buildRaisedTids(tilesMap) {
+        const out = new Set();
+        // Base (6) has ground-level overlays; sandworm parts (20, 21) are drawn separately.
+        const skip = new Set([6, 20, 21]);
+        for (const t of Object.values(tilesMap ?? {})) {
+            if (t && t.tank_solid && t.bullet_solid && !skip.has(t.id)) out.add(t.id);
+        }
+        return out;
+    }
+
+    /** A scratch canvas the size of the main canvas, cleared, with no transform. */
+    _layer(name) {
+        let c = this._layers[name];
+        if (!c) {
+            c = document.createElement("canvas");
+            this._layers[name] = c;
+        }
+        if (c.width !== this.canvas.width || c.height !== this.canvas.height) {
+            c.width = this.canvas.width;
+            c.height = this.canvas.height;
+        }
+        const lctx = c.getContext("2d");
+        lctx.setTransform(1, 0, 0, 1, 0, 0);
+        lctx.globalAlpha = 1;
+        lctx.globalCompositeOperation = "source-over";
+        lctx.clearRect(0, 0, c.width, c.height);
+        lctx.imageSmoothingEnabled = false;
+        return c;
+    }
+
+    /** Copy of `src` with every opaque pixel darkened by `amount` (0..1). */
+    _shadeLayer(src, amount) {
+        const c = this._layer("shade");
+        const sctx = c.getContext("2d");
+        sctx.drawImage(src, 0, 0);
+        sctx.globalCompositeOperation = "source-atop";
+        sctx.fillStyle = `rgba(0,0,0,${amount})`;
+        sctx.fillRect(0, 0, c.width, c.height);
+        sctx.globalCompositeOperation = "source-over";
+        return c;
+    }
+
+    /** Draw solid tiles as blocks: stacked dark copies make the front faces, the top is lifted. */
+    _drawRaisedWalls(ctx, grid, cell, startR, endR, startC, endC) {
+        const layer = this._layer("walls");
+        const lctx = layer.getContext("2d");
+        lctx.setTransform(ctx.getTransform());
+        let any = false;
+        for (let r = startR; r <= endR; r++) {
+            for (let c = startC; c <= endC; c++) {
+                const tid = grid[r]?.[c] ?? 0;
+                if (!this._raisedTids.has(tid)) continue;
+                this._drawTileDetail(lctx, tid, c * cell, r * cell, cell);
+                any = true;
+            }
+        }
+        if (!any) return;
+
+        const lift = this.cameraTilt.liftPx(WALL_HEIGHT, cell);
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (lift > 0) {
+            const faces = this._shadeLayer(layer, 0.45);
+            // Solid shapes stay continuous as long as the step is under a quarter cell.
+            const step = Math.max(1, Math.floor(cell / 4));
+            for (let k = 0; k < lift; k += step) ctx.drawImage(faces, 0, -k);
+        }
+        ctx.drawImage(layer, 0, -lift);
+        ctx.restore();
+    }
+
+    /** Draw forest and sunflowers lifted above the ground, with a soft shadow below. */
+    _drawRaisedTrees(ctx, grid, cell, startR, endR, startC, endC) {
+        const layer = this._layer("trees");
+        const lctx = layer.getContext("2d");
+        lctx.setTransform(ctx.getTransform());
+        let any = false;
+        for (let r = startR; r <= endR; r++) {
+            for (let c = startC; c <= endC; c++) {
+                const tid = grid[r]?.[c] ?? 0;
+                if (tid !== 4 && tid !== 18) continue;
+                lctx.globalAlpha = tid === 4 ? 0.65 : 1.0;
+                this._drawTileDetail(lctx, tid, c * cell, r * cell, cell);
+                any = true;
+            }
+        }
+        if (!any) return;
+
+        const lift = this.cameraTilt.liftPx(TREE_HEIGHT, cell);
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (lift > 0) {
+            const shadow = this._shadeLayer(layer, 1);
+            ctx.globalAlpha = 0.35;
+            ctx.drawImage(shadow, 0, 0);
+            ctx.globalAlpha = 1;
+        }
+        ctx.drawImage(layer, 0, -lift);
+        ctx.restore();
+    }
+
+    /** Haze over the far part of the tilted view, like a horizon. */
+    _drawTiltHaze(ctx) {
+        const g = this._tiltGeom;
+        if (!g) return;
+        const f = this.cameraTilt.pitch / MAX_PITCH_DEG;
+        if (f <= 0) return;
+        const end = g.offY + this._frameH * 0.4;
+        const grad = ctx.createLinearGradient(0, 0, 0, end);
+        grad.addColorStop(0, `rgba(12,14,24,${(0.9 * f).toFixed(3)})`);
+        grad.addColorStop(1, "rgba(12,14,24,0)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, this.canvas.width, end);
     }
 
     _getCellZoom() {
@@ -167,21 +324,62 @@ class GameRenderer {
         ctx.fillStyle = "#000";
         ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
+        // Camera pitch: switch between flat canvas and tilt buffer as needed.
+        this.cameraTilt.update();
+        if (this.cameraTilt.active !== this._tiltMode) {
+            this._tiltMode = this.cameraTilt.active;
+            this._resize();
+        }
+        const tilted = this._tiltMode && !!this._tiltGeom;
+        if (tilted) {
+            const css = this.cameraTilt.cssTransform(this._frameH);
+            if (css !== this._tiltCss) {
+                this._tiltCss = css;
+                this.canvas.style.transform = css;
+            }
+        }
+
         if (!this.state) return;
 
         const cell = this._cell ?? CELL;
+        // Frame (visible screen area) inside the canvas. Flat: the whole canvas.
+        const frameW = tilted ? this._frameW : this.canvas.width;
+        const frameH = tilted ? this._frameH : this.canvas.height;
+        const offX = tilted ? this._tiltGeom.offX : 0;
+        const offY = tilted ? this._tiltGeom.offY : 0;
         const focus = this.state.player && this.state.player.alive
             ? { row: this.state.player.row, col: this.state.player.col }
             : { row: GRID_H / 2, col: GRID_W / 2 };
-        const { vpLeft, vpTop, startC, endC, startR, endR } = computeViewport(
+        const vp = computeViewport(
             focus.row,
             focus.col,
-            this.canvas.width,
-            this.canvas.height,
+            frameW,
+            frameH,
             cell,
             GRID_W,
             GRID_H
         );
+        let { vpLeft, vpTop } = vp;
+        let { startC, endC, startR, endR } = vp;
+        if (tilted) {
+            // Flat view stops the camera at the map edge, which puts the player off-centre.
+            // The tilt pivots on the frame centre, so blend toward a player-centred camera
+            // as the pitch grows; otherwise a player near the bottom edge leaves the screen.
+            const f = this.cameraTilt.pitch / MAX_PITCH_DEG;
+            if (vp.visW < GRID_W) vpLeft += (focus.col - vp.visW / 2 - vpLeft) * f;
+            if (vp.visH < GRID_H) vpTop += (focus.row - vp.visH / 2 - vpTop) * f;
+            startC = Math.floor(vpLeft); endC = Math.ceil(vpLeft + vp.visW);
+            startR = Math.floor(vpTop); endR = Math.ceil(vpTop + vp.visH);
+            // The tilt buffer reaches past the frame on every side; draw those cells too.
+            const g = this._tiltGeom;
+            const padL = Math.ceil(offX / cell);
+            const padT = Math.ceil(offY / cell) + 1; // +1 row: lifted tops of the row below
+            const padB = Math.ceil((g.height - offY - frameH) / cell);
+            startC = Math.max(0, startC - padL);
+            endC = Math.min(GRID_W - 1, endC + padL);
+            startR = Math.max(0, startR - padT);
+            endR = Math.min(GRID_H - 1, endR + padB);
+        }
 
         const grid = this.state.grid ?? [];
 
@@ -198,16 +396,35 @@ class GameRenderer {
         }
 
         ctx.save();
-        ctx.translate(Math.round(-vpLeft * cell), Math.round(-vpTop * cell));
+        // Tilt plate: skew / shake the whole arena while state.special.tilt is set
+        // (pivots on the canvas centre; in tilt mode pass a size whose centre is the frame centre)
+        applyTiltTransform(ctx, this.state.special, frameW + 2 * offX, frameH + 2 * offY);
+        // Screen shake while a nuke explosion is in its first 40%
+        let shakeX = 0, shakeY = 0;
+        for (const ex of (this.state.explosions ?? [])) {
+            if (ex.kind !== "nuke") continue;
+            const sp = (150 - ex.ticks) / 150;
+            if (sp < 0.4) {
+                const amp = 0.35 * cell * (1 - Math.max(0, sp) / 0.4);
+                const now = Date.now();
+                shakeX += Math.sin(now / 17) * amp;
+                shakeY += Math.cos(now / 13) * amp;
+            }
+        }
+        ctx.translate(Math.round(offX - vpLeft * cell + shakeX), Math.round(offY - vpTop * cell + shakeY));
 
         // Bottom layers: ice, water, brick, steel, base
         for (let r = startR; r <= endR; r++) {
             for (let c = startC; c <= endC; c++) {
                 const tid = grid[r]?.[c] ?? 0;
                 if (tid === 0 || tid === 4 || tid === 18) continue; // Forest, Sunflower handled separately for top layer
+                if (tilted && this._raisedTids.has(tid)) continue; // drawn as raised blocks after tanks
                 this._drawTileDetail(ctx, tid, c * cell, r * cell, cell);
             }
         }
+
+        // Sticky pink floor from gum bursts
+        drawSpecialOverlays(ctx, this.state.special, cell);
 
         // Base defeated overlay (base tile becomes empty when destroyed)
         if (this.state.result === "defeat" && this.state.base_pos) {
@@ -314,8 +531,14 @@ class GameRenderer {
         renderBullets(ctx, this.state, cell);
         renderTanks(this, ctx, this.state, cell);
 
+        if (tilted) {
+            // Raised walls go over tanks: a lifted top hides a tank just north of it.
+            this._drawRaisedWalls(ctx, grid, cell, startR, endR, startC, endC);
+            this._drawRaisedTrees(ctx, grid, cell, startR, endR, startC, endC);
+        }
+
         // Top layers: Forest and Sunflower
-        for (let r = startR; r <= endR; r++) {
+        if (!tilted) for (let r = startR; r <= endR; r++) {
             for (let c = startC; c <= endC; c++) {
                 const tid = grid[r]?.[c] ?? 0;
                 if (tid === 4 || tid === 18) {
@@ -519,6 +742,8 @@ class GameRenderer {
 
         ctx.restore();
 
+        if (tilted) this._drawTiltHaze(ctx);
+
         if (this.state.paused) {
             ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
             ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
@@ -527,7 +752,7 @@ class GameRenderer {
             ctx.font = `bold ${Math.max(24, cell * 1.5)}px "Press Start 2P", monospace`;
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
-            ctx.fillText("PAUSED", this.canvas.width / 2, this.canvas.height / 2);
+            ctx.fillText("PAUSED", offX + frameW / 2, offY + frameH / 2);
         }
     }
 
@@ -789,6 +1014,82 @@ class GameRenderer {
                 ctx.moveTo(ds * i, ds * 0.3); ctx.lineTo(ds * i, ds);
             }
             ctx.stroke();
+        } else if (tid === 91) {
+            // Nuclear bomb: hazard-yellow crate, hazard stripes, radiation trefoil
+            ctx.fillStyle = "#f9d71c";
+            ctx.fillRect(-ds, -ds, ds * 2, ds * 2);
+            const bandH = ds * 0.3;
+            for (const by of [-ds, ds - bandH]) {
+                ctx.save();
+                ctx.beginPath(); ctx.rect(-ds, by, ds * 2, bandH); ctx.clip();
+                ctx.fillStyle = "#111111";
+                ctx.fillRect(-ds, by, ds * 2, bandH);
+                ctx.fillStyle = "#f9d71c";
+                const sw = ds * 0.25;
+                for (let x = -ds - bandH; x < ds + bandH; x += sw * 2) {
+                    ctx.beginPath();
+                    ctx.moveTo(x, by + bandH); ctx.lineTo(x + sw, by + bandH);
+                    ctx.lineTo(x + sw + bandH, by); ctx.lineTo(x + bandH, by);
+                    ctx.closePath(); ctx.fill();
+                }
+                ctx.restore();
+            }
+            ctx.fillStyle = "#111111";
+            const rIn = ds * 0.2, rOut = ds * 0.62, sixty = Math.PI / 3;
+            for (let k = 0; k < 3; k++) {
+                const mid = -Math.PI / 2 + k * (Math.PI * 2 / 3);
+                ctx.beginPath();
+                ctx.arc(0, 0, rOut, mid - sixty / 2, mid + sixty / 2);
+                ctx.arc(0, 0, rIn, mid + sixty / 2, mid - sixty / 2, true);
+                ctx.closePath(); ctx.fill();
+            }
+            ctx.beginPath(); ctx.arc(0, 0, ds * 0.12, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = "#111111";
+            ctx.lineWidth = Math.max(1, ds * 0.08);
+            ctx.strokeRect(-ds + ctx.lineWidth / 2, -ds + ctx.lineWidth / 2, ds * 2 - ctx.lineWidth, ds * 2 - ctx.lineWidth);
+        } else if (tid === 92) {
+            // Green crystal: faceted emerald gem on a dark green solid block
+            ctx.fillStyle = "#0b3d24";
+            ctx.fillRect(-ds, -ds, ds * 2, ds * 2);
+            const gemPoly = (pts, col) => {
+                ctx.fillStyle = col;
+                ctx.beginPath();
+                ctx.moveTo(pts[0] * ds, pts[1] * ds);
+                for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i] * ds, pts[i + 1] * ds);
+                ctx.closePath(); ctx.fill();
+            };
+            // Outer ring facets: top/left light, bottom/right dark
+            gemPoly([-0.45, -0.8, 0.45, -0.8, 0.22, -0.4, -0.22, -0.4], "#6ff0a8");
+            gemPoly([0.45, -0.8, 0.8, -0.45, 0.4, -0.22, 0.22, -0.4], "#1fbf6a");
+            gemPoly([0.8, -0.45, 0.8, 0.45, 0.4, 0.22, 0.4, -0.22], "#0f7a43");
+            gemPoly([0.8, 0.45, 0.45, 0.8, 0.22, 0.4, 0.4, 0.22], "#0c5f35");
+            gemPoly([0.45, 0.8, -0.45, 0.8, -0.22, 0.4, 0.22, 0.4], "#0f7a43");
+            gemPoly([-0.45, 0.8, -0.8, 0.45, -0.4, 0.22, -0.22, 0.4], "#1fbf6a");
+            gemPoly([-0.8, 0.45, -0.8, -0.45, -0.4, -0.22, -0.4, 0.22], "#6ff0a8");
+            gemPoly([-0.8, -0.45, -0.45, -0.8, -0.22, -0.4, -0.4, -0.22], "#d6ffe9");
+            // Table: light top-left half, mid bottom-right half
+            gemPoly([-0.22, -0.4, 0.22, -0.4, 0.4, -0.22, -0.4, 0.22, -0.4, -0.22], "#6ff0a8");
+            gemPoly([0.4, -0.22, 0.4, 0.22, 0.22, 0.4, -0.22, 0.4, -0.4, 0.22], "#1fbf6a");
+            // Facet lines
+            ctx.strokeStyle = "#0a4a2a";
+            ctx.lineWidth = Math.max(1, ds * 0.04);
+            ctx.beginPath();
+            const ring = [[-0.45, -0.8, -0.22, -0.4], [0.45, -0.8, 0.22, -0.4], [0.8, -0.45, 0.4, -0.22], [0.8, 0.45, 0.4, 0.22], [0.45, 0.8, 0.22, 0.4], [-0.45, 0.8, -0.22, 0.4], [-0.8, 0.45, -0.4, 0.22], [-0.8, -0.45, -0.4, -0.22], [-0.4, 0.22, 0.4, -0.22]];
+            for (const s of ring) { ctx.moveTo(s[0] * ds, s[1] * ds); ctx.lineTo(s[2] * ds, s[3] * ds); }
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(-0.45 * ds, -0.8 * ds); ctx.lineTo(0.45 * ds, -0.8 * ds); ctx.lineTo(0.8 * ds, -0.45 * ds);
+            ctx.lineTo(0.8 * ds, 0.45 * ds); ctx.lineTo(0.45 * ds, 0.8 * ds); ctx.lineTo(-0.45 * ds, 0.8 * ds);
+            ctx.lineTo(-0.8 * ds, 0.45 * ds); ctx.lineTo(-0.8 * ds, -0.45 * ds); ctx.closePath();
+            ctx.stroke();
+            // Glints
+            ctx.fillStyle = "#ffffff";
+            ctx.beginPath(); ctx.arc(-0.3 * ds, -0.55 * ds, ds * 0.07, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(-0.6 * ds, -0.2 * ds, ds * 0.04, 0, Math.PI * 2); ctx.fill();
+            // Dark border
+            ctx.strokeStyle = "#062a18";
+            ctx.lineWidth = Math.max(1, ds * 0.08);
+            ctx.strokeRect(-ds + ctx.lineWidth / 2, -ds + ctx.lineWidth / 2, ds * 2 - ctx.lineWidth, ds * 2 - ctx.lineWidth);
         } else if (tid === 23) {
             ctx.font = `${ds * 1.5}px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif`;
             ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -1345,6 +1646,10 @@ class GameRenderer {
     }
 
     _drawExplosion(ctx, exp, cell) {
+        if (exp.kind === "nuke") {
+            this._drawNukeExplosion(ctx, exp, cell);
+            return;
+        }
         if (exp.kind === "super_tnt") {
             this._drawSuperTntExplosion(ctx, exp, cell);
             return;
@@ -1377,6 +1682,217 @@ class GameRenderer {
         const dy = Math.round(cy - dh / 2);
 
         this._atlas.draw(ctx, frame.id, dx, dy, dw, dh);
+    }
+
+    _drawNukeExplosion(ctx, exp, cell) {
+        const maxTicks = 150;
+        const progress = Math.min(1, Math.max(0, (maxTicks - exp.ticks) / maxTicks));
+        const p = progress;
+        const cx = exp.col * cell;
+        const cy = exp.row * cell;
+        const maxR = Math.max(1, (exp.radius ?? 12) * cell);
+        const t = Date.now();
+
+        // Global fade-out over p 0.78 -> 1 (exactly 0 at p = 1)
+        const fade = p < 0.78 ? 1 : Math.max(0, 1 - (p - 0.78) / 0.22);
+        if (fade <= 0.001) return;
+
+        const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+        const easeOut = (v) => 1 - Math.pow(1 - clamp01(v), 3);
+        const A = (a) => clamp01(a * fade);
+        const lerp = (a, b, k) => a + (b - a) * k;
+        // Fire palette by heat h (1 = white-yellow ... 0 = dark grey smoke)
+        const stops = [
+            [0.00, 112, 106, 104],
+            [0.25, 128, 62, 44],
+            [0.45, 205, 58, 20],
+            [0.65, 255, 165, 40],
+            [0.85, 255, 240, 190],
+            [1.00, 255, 252, 235],
+        ];
+        const col = (h, a) => {
+            h = clamp01(h);
+            let i = 0;
+            while (i < stops.length - 2 && h > stops[i + 1][0]) i++;
+            const s0 = stops[i], s1 = stops[i + 1];
+            const k = (h - s0[0]) / (s1[0] - s0[0]);
+            return `rgba(${Math.round(lerp(s0[1], s1[1], k))},${Math.round(lerp(s0[2], s1[2], k))},${Math.round(lerp(s0[3], s1[3], k))},${A(a).toFixed(3)})`;
+        };
+        const ell = (x, y, rx, ry) => {
+            ctx.beginPath();
+            ctx.ellipse(x, y, Math.max(0.01, rx), Math.max(0.01, ry), 0, 0, Math.PI * 2);
+        };
+        const heat = 1 - Math.pow(clamp01(p / 0.95), 1.6);
+
+        ctx.save();
+        try {
+            // 1. Blinding full-canvas flash (p 0 -> 0.10)
+            if (p < 0.10) {
+                ctx.save();
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.fillStyle = `rgba(255,255,255,${clamp01(0.85 * (1 - p / 0.10) * fade).toFixed(3)})`;
+                ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+                ctx.restore();
+            }
+
+            // 2. Scorched heat glow on the ground
+            {
+                const gr = maxR * easeOut(p / 0.5);
+                if (gr > 1) {
+                    const ga = 0.32 * Math.pow(1 - p, 1.3);
+                    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, gr);
+                    g.addColorStop(0, `rgba(255,140,40,${A(ga).toFixed(3)})`);
+                    g.addColorStop(0.5, `rgba(255,70,20,${A(ga * 0.6).toFixed(3)})`);
+                    g.addColorStop(1, "rgba(255,50,0,0)");
+                    ctx.fillStyle = g;
+                    ctx.beginPath(); ctx.arc(cx, cy, gr, 0, Math.PI * 2); ctx.fill();
+                }
+            }
+
+            // 3. White-hot core fireball at ground zero (p 0 -> 0.25)
+            if (p < 0.25) {
+                const k = p / 0.25;
+                const fr = Math.max(1, maxR * 0.3 * (0.5 + easeOut(k)));
+                const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, fr);
+                g.addColorStop(0, `rgba(255,255,255,${A(1 - k).toFixed(3)})`);
+                g.addColorStop(0.45, `rgba(255,225,120,${A((1 - k) * 0.85).toFixed(3)})`);
+                g.addColorStop(1, "rgba(255,90,0,0)");
+                ctx.fillStyle = g;
+                ctx.beginPath(); ctx.arc(cx, cy, fr, 0, Math.PI * 2); ctx.fill();
+            }
+
+            // 4. Shockwave ring (reaches exactly maxR at p = 0.5) + trailing dust ring
+            if (p < 0.65) {
+                const tt = clamp01(p / 0.5);
+                const ringA = p < 0.5 ? 0.85 - 0.35 * tt : 0.5 * (1 - (p - 0.5) / 0.15);
+                const r = maxR * easeOut(tt);
+                const rd = maxR * 0.93 * easeOut((p - 0.04) / 0.5);
+                if (rd > 1 && ringA > 0) {
+                    ctx.strokeStyle = `rgba(95,65,45,${A(ringA * 0.7).toFixed(3)})`;
+                    ctx.lineWidth = Math.max(2, cell * 0.9 * (1 - tt * 0.5));
+                    ctx.beginPath(); ctx.arc(cx, cy, rd, 0, Math.PI * 2); ctx.stroke();
+                }
+                if (r > 1 && ringA > 0) {
+                    ctx.strokeStyle = `rgba(255,150,40,${A(ringA * 0.8).toFixed(3)})`;
+                    ctx.lineWidth = Math.max(2, cell * 0.7 * (1 - tt * 0.6) + 2);
+                    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+                    ctx.strokeStyle = `rgba(255,255,240,${A(ringA).toFixed(3)})`;
+                    ctx.lineWidth = Math.max(1.5, cell * 0.28 * (1 - tt * 0.6) + 1);
+                    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+                }
+            }
+
+            // 5. The mushroom itself (p 0.04 -> 1)
+            if (p >= 0.04) {
+                const mp = clamp01((p - 0.04) / 0.96);
+                const intro = clamp01(mp / 0.08);              // soft fade-in
+                const rise = 1 - Math.pow(1 - mp, 2.6);         // fast, then slow
+                const H = 0.9 * maxR * rise;
+                const g = 0.85 * (1 - Math.pow(1 - mp, 3)) + 0.15 * mp; // cap size 0 -> 1
+                const hs = heat;                                // stem / base heat
+                const S = (a) => a * intro;
+
+                // base dust cloud: flattened ellipses at ground zero
+                const dg = easeOut(Math.min(1, mp * 2));
+                for (let i = 0; i < 4; i++) {
+                    const ox = (i - 1.5) * maxR * 0.14 * dg + Math.sin(t / 700 + i * 2.1) * cell * 0.15;
+                    const rx = maxR * (0.2 + 0.04 * (i % 2)) * dg;
+                    ell(cx + ox, cy + rx * 0.05, rx, rx * 0.4);
+                    ctx.fillStyle = col(hs - 0.25 + (i % 2) * 0.1, S(0.5));
+                    ctx.fill();
+                }
+
+                if (H > 1) {
+                    // stem: tapered column, wider at the base
+                    const wb = maxR * 0.13 * (0.7 + 0.3 * rise);
+                    const wt = wb * 0.55;
+                    const wm = (wb + wt) * 0.5 * 0.85;
+                    const sway = Math.sin(t / 600) * cell * 0.08;
+                    const sg = ctx.createLinearGradient(cx, cy, cx, cy - H);
+                    sg.addColorStop(0, col(hs - 0.15, S(0.9)));
+                    sg.addColorStop(0.6, col(hs, S(0.92)));
+                    sg.addColorStop(1, col(hs + 0.2, S(0.95)));
+                    ctx.fillStyle = sg;
+                    ctx.beginPath();
+                    ctx.moveTo(cx - wb, cy);
+                    ctx.quadraticCurveTo(cx - wm + sway, cy - H * 0.5, cx - wt, cy - H);
+                    ctx.lineTo(cx + wt, cy - H);
+                    ctx.quadraticCurveTo(cx + wm + sway, cy - H * 0.5, cx + wb, cy);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    // stem texture: a few rolling puffs along the edges
+                    for (let i = 0; i < 6; i++) {
+                        const f = (i + 0.5) / 6;
+                        const side = i % 2 === 0 ? -1 : 1;
+                        const w = lerp(wb, wt, f);
+                        const pr = w * (0.55 + 0.12 * Math.sin(t / 420 + i * 1.9));
+                        ell(cx + side * w * 0.6 + sway * f, cy - H * f, pr, pr);
+                        ctx.fillStyle = col(hs - 0.05 + f * 0.1, S(0.4));
+                        ctx.fill();
+                    }
+
+                    // cap: cluster of overlapping billows
+                    // capU is the cap's unit size; the finished cap is about one blast radius wide
+                    const gg = Math.max(0.02, g);
+                    const capU = 1.6 * maxR * gg;
+                    const capCy = cy - H - 0.05 * capU;
+                    const rbBase = 0.1 * capU;
+
+                    // solid dome so the cap reads as one mushroom head, not loose puffs
+                    {
+                        const drx = Math.max(0.5, 0.27 * capU);
+                        const dry = Math.max(0.5, 0.16 * capU);
+                        ctx.save();
+                        ctx.translate(cx, capCy);
+                        ctx.scale(1, dry / drx);
+                        const dg2 = ctx.createRadialGradient(0, drx * 0.35, drx * 0.05, 0, 0, drx);
+                        dg2.addColorStop(0, col(hs + 0.3, S(0.95)));
+                        dg2.addColorStop(0.55, col(hs + 0.05, S(0.9)));
+                        dg2.addColorStop(1, col(hs - 0.2, S(0.35)));
+                        ctx.fillStyle = dg2;
+                        ctx.beginPath(); ctx.arc(0, 0, drx, 0, Math.PI * 2); ctx.fill();
+                        ctx.restore();
+                    }
+
+                    const bill = [];
+                    const ringN = 10;
+                    for (let i = 0; i < ringN + 3; i++) {
+                        const ring = i < ringN;
+                        const a = ring
+                            ? (i / ringN) * Math.PI * 2 + Math.sin(t / 900 + i * 1.3) * 0.12 + t * 0.00006
+                            : 0;
+                        const top = i - ringN - 1; // -1, 0, 1 for the three billows on top
+                        const ox = ring ? Math.cos(a) * 0.2 * capU : top * 0.09 * capU;
+                        const oy = ring ? Math.sin(a) * 0.1 * capU : -(0.07 - 0.03 * Math.abs(top)) * capU;
+                        const rb = rbBase * (ring ? 1 : 1.2) * (0.88 + 0.12 * Math.sin(t / 500 + i * 1.7));
+                        bill.push({ x: cx + ox, y: capCy + oy, r: Math.max(0.5, rb), under: ring ? Math.sin(a) : -0.6 });
+                    }
+                    bill.sort((u, v) => v.y - u.y); // lower (underside) first, top billows over them
+                    for (const b of bill) {
+                        const hb = hs + (b.under > 0 ? 0.25 * b.under : 0.05 * b.under);
+                        const bg = ctx.createRadialGradient(b.x - b.r * 0.2, b.y - b.r * 0.25, b.r * 0.1, b.x, b.y, b.r);
+                        bg.addColorStop(0, col(hb + 0.12, S(0.95)));
+                        bg.addColorStop(0.6, col(hb, S(0.85)));
+                        bg.addColorStop(1, col(hb - 0.25, S(0.2)));
+                        ctx.fillStyle = bg;
+                        ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+                    }
+
+                    // condensation collar below the cap
+                    const collar = clamp01((mp - 0.1) / 0.15);
+                    if (collar > 0) {
+                        const crx = wt * 2.2 + 0.02 * capU;
+                        ell(cx + sway, capCy + 0.1 * capU + rbBase * 0.8, crx, crx * 0.28);
+                        ctx.strokeStyle = `rgba(255,255,255,${A(0.45 * collar * intro).toFixed(3)})`;
+                        ctx.lineWidth = Math.max(1, cell * 0.12);
+                        ctx.stroke();
+                    }
+                }
+            }
+        } finally {
+            ctx.restore();
+        }
     }
 
     _drawSuperTntExplosion(ctx, exp, cell) {
@@ -1551,9 +2067,15 @@ class GameRenderer {
         ctx.restore();
     }
 
-    _bindInput() { this.gameInput.bind(); }
+    _bindInput() {
+        this.gameInput.bind();
+        if (this.canvas.parentElement) this.cameraTilt.bind(this.canvas.parentElement);
+    }
 
-    _unbindInput() { this.gameInput.unbind(); }
+    _unbindInput() {
+        this.gameInput.unbind();
+        this.cameraTilt.unbind();
+    }
 
     _sendInput() {
         const dir = this.gameInput.getDirection();

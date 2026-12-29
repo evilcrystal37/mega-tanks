@@ -1,4 +1,4 @@
-"""Built-in tile registry entries (stable IDs 0–90). Merged in tile_registry.TILE_REGISTRY."""
+"""Built-in tile registry entries (stable IDs 0–99). Merged in tile_registry.TILE_REGISTRY."""
 
 from __future__ import annotations
 
@@ -546,5 +546,72 @@ def build_builtin_registry() -> Dict[int, Any]:
             color="#20B2AA",
             tank_solid=True, bullet_solid=True, destructible=True, transparent=False, slippery=False,
             non_repeating=True,
+        ),
+        # Nuclear bomb — like TNT, but with a huge circular blast and a mushroom cloud.
+        91: TileType(
+            id=91, name="nuclear_bomb", label="Nuke",
+            color="#f9d71c",
+            tank_solid=True, bullet_solid=True, destructible=True, transparent=False, slippery=False,
+            is_explosive=True,
+            non_repeating=True,
+            explosion_radius=12,
+        ),
+        # Green crystal — an absolute wall. Nothing breaks it (not even a nuclear blast),
+        # nothing passes it, and it shields whatever is behind it from explosions.
+        92: TileType(
+            id=92, name="green_crystal", label="Crystal",
+            color="#1fbf6a",
+            tank_solid=True, bullet_solid=True, destructible=False, transparent=False, slippery=False,
+            non_repeating=True,
+            jaw_proof=True,
+            indestructible=True,
+        ),
+        # --- Special tiles: wormholes, prism, mimic brick, gum blob, tilt plates (2x2 brush).
+        93: TileType(
+            id=93, name="wormhole_orange", label="Wormhole O",
+            color="#ff8c1a",
+            tank_solid=False, bullet_solid=False, destructible=False, transparent=False, slippery=False,
+        ),
+        94: TileType(
+            id=94, name="wormhole_blue", label="Wormhole B",
+            color="#2a9dff",
+            tank_solid=False, bullet_solid=False, destructible=False, transparent=False, slippery=False,
+        ),
+        95: TileType(
+            id=95, name="prism", label="Prism",
+            color="#9fe8ff",
+            tank_solid=True, bullet_solid=True, destructible=False, transparent=False, slippery=False,
+            jaw_proof=True,
+        ),
+        96: TileType(
+            id=96, name="mimic_brick", label="Mimic Brick",
+            color="#c0522a",
+            tank_solid=True, bullet_solid=True, destructible=True, transparent=False, slippery=False,
+        ),
+        97: TileType(
+            id=97, name="gum_blob", label="Gum Blob",
+            color="#ff6fb5",
+            tank_solid=True, bullet_solid=True, destructible=False, transparent=False, slippery=False,
+            jaw_proof=True,
+        ),
+        98: TileType(
+            id=98, name="tilt_plate_up", label="Tilt Up",
+            color="#9c6bd6",
+            tank_solid=False, bullet_solid=False, destructible=False, transparent=False, slippery=False,
+        ),
+        99: TileType(
+            id=99, name="tilt_plate_down", label="Tilt Down",
+            color="#9c6bd6",
+            tank_solid=False, bullet_solid=False, destructible=False, transparent=False, slippery=False,
+        ),
+        19: TileType(
+            id=19, name="tilt_plate_left", label="Tilt Left",
+            color="#9c6bd6",
+            tank_solid=False, bullet_solid=False, destructible=False, transparent=False, slippery=False,
+        ),
+        22: TileType(
+            id=22, name="tilt_plate_right", label="Tilt Right",
+            color="#9c6bd6",
+            tank_solid=False, bullet_solid=False, destructible=False, transparent=False, slippery=False,
         ),
     }

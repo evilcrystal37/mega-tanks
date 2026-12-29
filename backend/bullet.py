@@ -36,10 +36,19 @@ class Bullet:
     start_col: Optional[float] = None
     max_range: float = 7.0  # grenades explode after this many tiles
 
+    # Special-tile bookkeeping (prism, wormhole, gum blob)
+    split_from: Optional[tuple] = None   # (row, col) of the prism cell this bullet came from / passed
+    warp_ignore: Optional[tuple] = None  # 2x2 block origin of the wormhole just exited
+    split_count: int = 0                 # how many prism splits are in this bullet's history
+    group_id: Optional[str] = None       # bullets of one group do not collide while group_ticks > 0
+    group_ticks: int = 0
+
     def tick(self) -> None:
         """Advance bullet position by one tick."""
         if not self.alive:
             return
+        if self.group_ticks > 0:
+            self.group_ticks -= 1
         self.ttl -= 1
         if self.ttl <= 0:
             self.alive = False
