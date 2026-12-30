@@ -92,7 +92,10 @@ so the whole screen is the world.
   spot to put it there or move it).
 - **Black Hole**: the *Hole* button in the tools row; one fits on a map. Its glowing halo, about 2½ tiles round,
   is exactly how far it pulls; light bends under it and a tilted disc of fire turns round its core. In a game it
-  pulls in any creature or zombie inside the halo, harder the closer it is, and swallows it in a spiral. It tears every block in its field
+  pulls in any creature or zombie inside the halo, harder the closer it is, and swallows it: the creature hangs on and
+  shakes, is lifted off its feet, then whirls in faster and faster, stretched long and glowing hot with ghostly copies
+  behind it, and is gone in a flash, a ring of light and sparks as the core swells. In the 3D view the core, its disc
+  and what it swallows stand up off the floor. It tears every block in its field
   out of the ground, nearest first (not obsidian or the mixer), and eats hearts, apples and shields lying there.
   The hero is pulled too, but only spun round and thrown back out. Drop a monster or a block on it with the hand
   to recycle it. What goes in comes out flying, always landing outside its field: something alive comes out as bones, which
@@ -117,7 +120,7 @@ so the whole screen is the world.
   the right one and never sound alike. Click the speaker to hear it again. A wrong coin sets off a red alarm: the machine shakes and its
   siren spins for 2 seconds, then the coins come back shuffled and it says the sound again. After a second wrong
   coin it spits out everything that went in, creatures flung out of its jaw and blocks landing nearby: start over. Drag the matching coin into the machine: lightning, red
-  goo, and out of its toothed chute comes one mixed monster that roars its name ("Fluffy Cowman!"). Most are
+  goo, and out of its toothed chute comes one mixed monster that roars its name ("Grinning Cowman!"). Most are
   friends and glow green; about one in three is evil ("Evil Dread Cowman"), glows red and attacks you.
   You can always tell what went in (`frontend/v2/genes.js`): every creature, zombie and block passes on its
   signature features, the most telling first, and every part shows at least one. A cow gives spots, cow horns, a
@@ -127,22 +130,41 @@ so the whole screen is the world.
   body: blob, beast, two legs, many legs, centipede, serpent, floater, wings, fish, snail shell, hopper, a golem
   of blocks, or an object come to life (a fridge, wardrobe, toy chest whose lid bites, toilet, TV, bed, sofa,
   table, piano, bookshelf or TNT, on legs). Tall ones run from about ⅔ to 2½ times normal size.
-  A mixed monster is one whole creature (`frontend/v2/mutantArt.js`), not pieces of its parts. It has a mood:
-  cute (pastel, big shiny blinking eyes, blushing), creepy (pale, too many eyes or one huge one, a grin too wide, a
-  twitch), scary (dark, glowing slit eyes, fangs, drool, horns, spikes), or tall (tall and thin, long arms, an object for a
+  A mixed monster is one whole creature (`frontend/v2/mutantArt.js`), not pieces of its parts. It is one of 13
+  kinds (`KINDS` in `engine.js`), each with its own colours, skin, eyes, mouth and air round it: cute (pastel, big
+  shiny blinking eyes, blushing, hearts), shiny (polished gold, silver, copper or a cut jewel, star eyes, a crown,
+  glints), candy (stripes, sprinkles or a lollipop swirl, hearts for eyes), silly (loud colours, sewn-on patches,
+  spots or a sliding rainbow, googly eyes, laughing out loud, a party hat), slimy (wet goo with bubbles rising in
+  it, eyes on stalks, dripping), starry (the night sky inside it, stars going round), robot (plates and rivets, a
+  visor or lamps, a speaking grille, steam and sparks), spooky (fire behind carved eyes and grin, bats), random (a
+  bit of everything), weird (pale, big black glossy eyes, a grin from ear to ear), creepy (pale, too many eyes or
+  one huge one, a grin too wide, a twitch), scary (dark, glowing slit eyes, fangs, drool, horns, spikes), or tall (tall and thin, long arms, an object for a
   head, swaying). Tall ones are each built differently (`tallBuild` in `engine.js`): a thin body, bare bones, a long
   coat and tie, a hooded robe, a hunch or huge shoulders; straight legs, bird-like bent legs, stilts, three legs, or
   none at all, just trailing rags as it hovers; two arms or four; long or short legs, arms, body and neck; and a tone
   (shadow grey, pale, rust, moss, ink blue, bark, violet or crimson). The head is one of 18: a street lamp, a TV full
   of static, a radio, a bell, a birdcage, hands, an antlered skull, a pumpkin, a clock spinning too fast, a candle,
   a smiling mask, a gramophone horn, a crescent moon, a ghost-lit lantern, a camera, a fishbowl, an umbrella or a
-  teapot. Friends are mostly cute, evil ones mostly scary, creepy or tall. It has a body: blob, beast,
+  teapot. Friends are often cute, shiny, candy or silly, evil ones mostly scary, creepy or spooky, and what goes in
+  leans it: gold to shiny, water to slimy, a TV or iron to robot, a ghost or a pumpkin to spooky. Each has its own
+  build too: chubby or skinny, squat or stretched, with a big or a small head. Weird ones, and now and then a
+  scary, creepy, spooky or random one, are built in a horror form
+  (`FORMS` in `engine.js`), picked from the body its parts lean to: a body or an object (a house with lit windows
+  for eyes and a door full of teeth, a fridge, a TV, a toilet) on long jointed spider legs, sometimes with a face
+  on a long neck; a head, often a bare skull with a dropping jaw, on a long snake neck rising from a coil or a
+  small body; a gaunt beast on stilt legs, ribs showing, with a long snout full of fangs; a huge face with a
+  crest of hair on a crawling body with long thin arms; a body that is one big mouth (a TV's screen is all
+  mouth), with thin limbs and tentacles below; a worm rearing up, its front a round mouth with rings of fangs; a
+  hulk with a small head and a much bigger mouth on its belly, with eyes where eyes should not be; or a thin
+  ribbed figure with legs bent back, arms past its knees and spines or tentacles down its back. Mouths are big:
+  red gums, uneven fangs or flat too-human teeth, a tongue, drool; they chew slowly and snap wide when it
+  bites. All the others have a plain body: blob, beast,
   two legs, many legs, serpent (some with three heads), floater (ghost or jellyfish) or wings (it flies). What
   went in shapes it: a spider makes many legs likely, a bird wings, a fish fins or tentacles, a tree bark and
   leaves, lava glowing cracks, ice crystals, TNT a fuse; its colours come from its parts, tuned to its mood. Its
   size runs from tiny to colossal at up to ten times normal; colossal ones stride over walls and shake the ground.
   Each is outlined in its mood's colour and shaded, so it stands out on any ground, and the air round it fits:
-  hearts and sparkles over a cute one, flies buzzing round a creepy one, smoke and embers over a scary one, fog at
+  static round a weird one, flies buzzing round a creepy one, smoke and embers over a scary one, fog at
   a tall one's feet. Creepy walkers stoop, with arms hanging to the ground and a head tipped over.
   Click a funnel to take a creature back out. The 50 sounds are digraphs (two letters, one sound) and common
   short word endings.
@@ -159,8 +181,9 @@ so the whole screen is the world.
   knock back. A monster fires its weapon by itself (more slowly, and an evil one softly at you). Weapons never
   break blocks (TNT still goes off).
 - **Riding**: walk up to one of your own mixed monsters or legends: it stops and waits, and a "E RIDE!" bubble
-  pops up over it. Press E (or click the bubble, or a gamepad shoulder button): the hero jumps at its side,
-  scrambles up it hand over hand and drops into a red saddle ("YEE-HAW!"), and it squashes happily. The arrows
+  pops up over it, with a yellow ring round its feet. Press E (or click the bubble, or a gamepad shoulder button):
+  the hero leaps at it, shrinks and spins, and dives inside it ("YOU'RE IN!"). The hero is hidden while you steer
+  the monster from inside; a bouncing yellow arrow over it shows which one is you. The arrows
   steer it, a little faster than it walks alone; fliers and giants go over walls. X (or F) fires its weapon,
   aimed at the nearest bad guy ahead; breath and streams fire for as long as it is held. A rider's builder
   weapon lays its blocks where the shots stop: a brick stream lays a row of bricks, a plank wall puts up a wall.
@@ -181,7 +204,7 @@ so the whole screen is the world.
 - **No limits**: place as many good guys, bad guys, legends and animals as you like.
 - **New random worlds** (*Random* in the builder, or *Play* before you have built anything) hold every kind of
   block, one mixer near home, your hero, a few good guys nearby and a band of bad guys further out, picked from every sort, monsters and
-  legends too, and a few animals, each where it lives. Beat every bad guy and the game goes on with days and zombies; the map shows bad guys as red dots and good guys as blue ones.
+  legends too, and animals, each where it lives, all over the big map. The game goes on with days and zombies; the map shows bad guys as red dots and good guys as blue ones.
 - **Camera tilt and 3D view**: the camera leans back by the *Camera tilt* setting (Settings, Screen; 10° to start,
   0 looks straight down), on the title screen, in the builder and in games. Swiping does not change it. Tilted, the world
   turns into real 3D (`frontend/v2/view3d.js`, a prototype, using three.js saved in `frontend/v2/lib/`): solid blocks
@@ -202,7 +225,44 @@ so the whole screen is the world.
   changing its shape. The game waits while the book is open. Pages are kept in this browser, at most 300.
 - **Where it lands**: while the hand carries a creature or a block in a game, a yellow mark shows where it will land
   if let go now: a ring on the ground for a creature, a see-through yellow block (on top of a wall when it builds it
-  up) for a block. Over the mixer there is no mark: it goes in.
+  up) for a block. Over a cell that is taken, a red block shows under the mouse, and the yellow one where it goes back.
+  Carried near the mixer, the machine gets a dashed yellow frame; over it (letting go puts it in) the frame is bright
+  with a bouncing arrow. Coins and treasures light it up the same way. In 3D the mixer's buttons and funnels are
+  clicked where they show on the standing machine, at any angle.
+- **Grabbing**: in 3D the hand picks up a creature anywhere on its picture, with a few pixels to spare, not only by its
+  feet. Whatever the hand would pick up gets a white ring round its feet, and the mouse shows an open hand.
+- **Looking around**: in a game, put the mouse at an edge of the field and the view moves that way, so you can see the
+  world without walking there. Walking (arrows, WASD) brings the camera back to the hero.
+- **World size**: worlds are 192 × 126 tiles (3 times as wide and tall as before). A world saved when they were
+  64 × 42 opens in the middle of new land made round it. New worlds have about nine times as many huts, blocks, bad
+  guys and animals, spread over the map; night zombies come in just out of sight round the hero.
+- **iPhone and iPad** (`frontend/v2/touch.js`): the game finds the device on its own. A screen whose main
+  pointer is a finger is an iPhone when its short side is under 600 points, else an iPad; a computer (one with a
+  touch screen too) keeps the mouse and keys, and nothing changes there. Screen → "Device" (Auto, Computer, iPad,
+  iPhone) picks one by hand. In a game a touch device gets a stick at the bottom left to walk, a big red sword
+  button and a blue bow button at the bottom right, a green RIDE button that shows when a friendly monster is close
+  (OUT while riding), and a ☰ button at the top right for the title screen. The hand, eraser and black hole, and
+  the coins, sit at the bottom middle between the thumbs. A finger picks up monsters, blocks, coins and treasures
+  as before (press and drag, or tap it and then tap where it goes); a finger on empty ground drags the view round,
+  and walking brings it back to the hero. Two fingers move the map (while building too), and a pinch zooms. A
+  full screen button sits at the top right of the title screen and beside ☰ in a game; where the browser cannot fill
+  the screen (Safari on an iPhone), it shows how to add the game to the Home Screen instead. An
+  iPhone gets smaller text and controls and a bigger Monster Book, shows the world twice as big as it would for
+  its height, and asks to be turned sideways when held upright. Controls stay clear of the notch. To play, open
+  `http://<your Mac's address>:8000/` on the iPhone or iPad on the same Wi-Fi (the server listens on the home
+  network); in Safari, Share → "Add to Home Screen" makes it open full screen like an app.
+- **Big battles stay fast**: everyone who hunts a side shares one map of the shortest way to its nearest member
+  (`spread` in `world.js`, `Game.flow`), looks only at who is near (`Game.around`), and a horde of over 150 zombies
+  thinks in two halves, by turns. In 3D all moving things share a few big picture sheets drawn in one go
+  (`cards3d.js`): zombies in the same pose share one picture, a crowd repaints its pictures in turn, and nothing
+  off the screen is drawn. When a block comes or goes only that block is changed, not the whole world.
+- **Online**: `netlify.toml` publishes `frontend/v2` as plain files on Netlify, with no build and no server. Online
+  there is no Mega Tanks (V1): its link and its maps are hidden. Worlds, settings and the Monster Book are kept in
+  each browser, so every device and every address has its own.
+- **Sharp monsters**: mixed monsters are drawn with smooth shapes at the size they are shown (finer cards in 3D, the
+  full page in the Monster Book), so they stay sharp up close instead of being a small picture blown up.
+- **Bigger reaches farther**: a bigger monster's weapon reaches farther (a Giant about twice as far, a Colossal three
+  and a half times), its shots leave from the edge of its body, and they are bigger.
 - **Building view**: while building the hero stands still and only the view moves. Put the mouse at an edge of the
   field, or past it out of the window, and the map scrolls fast; the arrow keys scroll too.
 - **Worlds**: saved in the browser. V2 can also open your V1 maps; it never changes them.

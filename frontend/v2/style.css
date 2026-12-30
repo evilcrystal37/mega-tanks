@@ -86,6 +86,7 @@ kbd { font: inherit; padding: 0 5px; background: var(--parchment); color: var(--
 #tools .tool[aria-pressed="true"] { border-color: var(--sun); background: #5a4630; }
 body[data-tool="hand"] #view, [data-screen="play"] #view { cursor: grab; }
 body.grabbing, body.grabbing #view { cursor: grabbing; }
+body.can-grab #view { cursor: grab; }
 /* While playing: the hand, and the coins when the Monster Mixer waits for one */
 #play-tools { position: absolute; left: 12px; bottom: 12px; z-index: 12; display: none; align-items: center; gap: 10px; padding: 4px; background: rgba(28, 21, 18, .82); border: 2px solid var(--sun); }
 [data-screen="play"] #play-tools { display: flex; }
@@ -196,7 +197,7 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 22px; border-radius
 #book-btn canvas { width: 30px; height: 30px; image-rendering: pixelated; pointer-events: none; }
 #book-btn .count { position: absolute; right: -8px; bottom: -6px; min-width: 18px; padding: 1px 3px; font: 9px/1.2 var(--loud); color: #1b1512; background: var(--sun); text-shadow: none; pointer-events: none; }
 #book-btn .count:empty { display: none; }
-#book-btn.over { border-color: #fff; background: #6a4a1c; box-shadow: 0 0 0 3px var(--sun), 0 0 22px 6px rgba(255, 210, 61, .85); animation: book-hover .5s ease-in-out infinite alternate; }
+#book-btn.over { border-color: #fff; background: #6a4a1c; outline: 3px solid var(--sun); outline-offset: 2px; box-shadow: 3px 4px 0 rgba(0, 0, 0, .55); animation: book-hover .5s ease-in-out infinite alternate; }
 @keyframes book-hover { from { transform: scale(1.1) rotate(-4deg); } to { transform: scale(1.3) rotate(4deg); } }
 #book { position: absolute; inset: 0; z-index: 30; display: none; place-items: center; background: rgba(10, 8, 6, .45); }
 #book.on { display: grid; }
@@ -205,7 +206,7 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 22px; border-radius
 #book .page.left { border-right: 2px solid #c9b48a; box-shadow: inset -14px 0 18px -12px rgba(90, 60, 20, .45); }
 #book .page.right { box-shadow: inset 14px 0 18px -12px rgba(90, 60, 20, .45); justify-content: space-between; }
 #book .stagebox { flex: 1; min-height: 0; display: grid; place-items: end center; padding-bottom: 6px; background: radial-gradient(ellipse at 50% 92%, rgba(90, 60, 20, .22) 0 18%, transparent 19%); }
-#book canvas.monster { image-rendering: pixelated; }
+#book canvas.monster { image-rendering: auto; }
 #book .label { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 30px; }
 #book .name { font: clamp(10px, 1.3vw, 18px)/1.3 var(--loud); text-align: center; text-transform: uppercase; }
 #book button { font: inherit; cursor: pointer; }
@@ -228,7 +229,7 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 22px; border-radius
 #book .empty { display: none; position: absolute; inset: 12px; place-items: center; padding: 20%; text-align: center; background: #f3e6c4; color: #3a2a1c; text-shadow: none; font: clamp(11px, 1.4vw, 18px)/1.6 var(--loud); }
 #book .book.blank .empty { display: grid; }
 #book .sparkles { position: absolute; left: 50%; top: 45%; pointer-events: none; }
-#book .sparkles i { position: absolute; font-style: normal; font-size: 22px; text-shadow: 0 0 6px rgba(255, 255, 255, .8); }
+#book .sparkles i { position: absolute; font-style: normal; font-size: 22px; text-shadow: 1px 2px 0 rgba(58, 42, 28, .45); }
 
 @media (prefers-reduced-motion: reduce) { #book-btn.over { animation: none; } }
 @media (prefers-reduced-motion: reduce) { #banner { transition: none; } #hud-treasures .gem.new { animation: none; } #play-tools.paying #coins { animation: none; } }
@@ -237,3 +238,59 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 22px; border-radius
 button[data-icon]::before { content: attr(data-icon) "\FE0E"; margin-right: .5em; }
 #hud-phase::before { content: "\2600\FE0E"; margin-right: .5em; color: var(--sun); }
 .night #hud-phase::before { content: "\263E\FE0E"; color: #b9c4ff; }
+
+/* ── iPhone and iPad (body.touch, data-device="phone" | "tablet"; a computer never gets these) ── */
+#touch, #rotate { display: none; }
+body.touch { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+body.touch #stage { touch-action: none; }
+[data-screen="play"].touch #touch { display: block; }
+#touch { position: absolute; inset: 0; z-index: 14; pointer-events: none; font-family: var(--loud); }
+#touch > *, #t-acts > * { pointer-events: auto; touch-action: none; }
+/* The stick: bottom left, clear of the notch. */
+#stick { position: absolute; left: calc(18px + env(safe-area-inset-left)); bottom: calc(18px + env(safe-area-inset-bottom)); width: var(--stick, 150px); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(27, 21, 18, .25) 0 45%, rgba(27, 21, 18, .55) 46% 100%); border: 3px solid rgba(255, 210, 61, .7); }
+#knob { position: absolute; left: 30%; top: 30%; width: 40%; height: 40%; border-radius: 50%; background: radial-gradient(circle at 38% 32%, #fff3b0 0 15%, var(--sun) 45%, #c98a14 100%); border: 3px solid #6b4a0a; box-shadow: 0 4px 0 rgba(0, 0, 0, .35); }
+#stick.on { border-color: var(--sun); }
+/* Fight and ride: bottom right, under the right thumb. */
+#t-acts { position: absolute; right: calc(18px + env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: auto auto; grid-template-areas: "ride bow" "sword sword"; gap: 12px; align-items: end; justify-items: end; pointer-events: none; }
+.touch-btn { display: grid; place-items: center; padding: 0; border-radius: 50%; color: #fff; text-shadow: 2px 2px 0 rgba(0, 0, 0, .6); border: 3px solid rgba(0, 0, 0, .45); box-shadow: inset 0 -5px 0 rgba(0, 0, 0, .25), 0 4px 0 rgba(0, 0, 0, .3); }
+button.touch-btn:not(.slot):hover { filter: none; }
+#t-sword { grid-area: sword; width: var(--big, 96px); height: var(--big, 96px); font-size: calc(var(--big, 96px) * .5); background: #b8291c; }
+#t-bow { grid-area: bow; width: var(--small, 70px); height: var(--small, 70px); font-size: calc(var(--small, 70px) * .5); background: #2f6aa8; }
+#t-ride { grid-area: ride; width: var(--small, 70px); height: var(--small, 70px); font-size: calc(var(--small, 70px) * .2); background: #3f9a35; visibility: hidden; }
+#t-ride.on { visibility: visible; animation: ride-pulse .9s ease-in-out infinite alternate; }
+@keyframes ride-pulse { to { transform: scale(1.12); } }
+.touch-btn.on, .touch-btn:active { transform: scale(.92); filter: brightness(1.25); }
+#t-menu { position: absolute; right: calc(10px + env(safe-area-inset-right)); top: calc(10px + env(safe-area-inset-top)); width: 48px; height: 48px; font-size: 24px; border-radius: 6px; background: rgba(27, 21, 18, .8); border: 2px solid var(--sun); }
+/* Full screen: on the title at the top right, in a game left of the menu button. */
+#t-full, #full-help { display: none; }
+body.touch:is([data-screen="title"], [data-screen="play"]) #t-full { display: grid; }
+#t-full { position: absolute; z-index: 21; right: calc(10px + env(safe-area-inset-right)); top: calc(10px + env(safe-area-inset-top)); width: 48px; height: 48px; border-radius: 6px; background: rgba(27, 21, 18, .8); border: 2px solid var(--sun); touch-action: manipulation; }
+[data-screen="play"] #t-full { z-index: 15; right: calc(66px + env(safe-area-inset-right)); }
+#t-full svg { width: 26px; height: 26px; fill: none; stroke: #fff; stroke-width: 2.5; pointer-events: none; }
+#full-help { position: fixed; inset: 0; z-index: 40; place-content: center; justify-items: center; gap: 14px; padding: 20px; text-align: center; background: rgba(27, 21, 18, .95); font-size: 26px; }
+#full-help.on { display: grid; }
+#full-help b { font: 20px/1.4 var(--loud); color: var(--sun); }
+#full-help button { min-width: 140px; min-height: 48px; }
+/* The score moves left of the menu button; the tools and coins go to the bottom middle, between the thumbs. */
+body.touch #hud { padding-left: calc((10px + env(safe-area-inset-left)) / var(--ui, 1)); padding-right: calc((70px + env(safe-area-inset-right)) / var(--ui, 1)); } /* the HUD is zoomed: undo it so the gap fits the menu button */
+[data-screen="play"].touch #play-tools { left: 50%; transform: translateX(-50%); bottom: calc(10px + env(safe-area-inset-bottom)); }
+body.touch #play-tool-row button { width: 44px; height: 44px; }
+body.touch #play-tool-row canvas { width: 32px; height: 32px; }
+body.touch #book-btn { width: 52px; height: 52px; }
+body.touch #book-btn canvas { width: 40px; height: 40px; }
+body.touch #panel { padding-right: max(10px, env(safe-area-inset-right)); }
+body.touch #build-tools button { padding: 6px 4px; }
+body.touch #tools .tool { height: 34px; }
+body.touch .setting { min-height: 52px; }
+body.touch #book .turn { width: 60px; height: 50px; }
+body.touch #book .say, body.touch #book .bin { width: 40px; height: 40px; }
+body.touch.has-full #hud { padding-right: calc((126px + env(safe-area-inset-right)) / var(--ui, 1)); }
+/* iPhone: smaller controls, a bigger book, and a word to turn it sideways. */
+[data-device="phone"] { --stick: 120px; --big: 78px; --small: 56px; }
+[data-device="phone"] #book .book { width: min(92vw, 150vh); }
+[data-device="phone"] #coins .coin { width: 54px; height: 54px; font-size: 23px; }
+[data-device="tablet"] { --stick: 170px; --big: 110px; --small: 80px; }
+#rotate { position: fixed; inset: 0; z-index: 50; place-content: center; gap: 18px; padding: 30px; text-align: center; background: var(--bark-deep); font: 18px/1.6 var(--loud); color: var(--sun); }
+#rotate b { font-size: 64px; line-height: 1; }
+@media (orientation: portrait) { [data-device="phone"] #rotate { display: grid; } }
+@media (prefers-reduced-motion: reduce) { #t-ride.on { animation: none; } }

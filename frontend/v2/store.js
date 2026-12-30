@@ -6,6 +6,7 @@ import { cleanSettings } from "./settings.js";
 import { deserialize, serialize, worldFromV1 } from "./world.js";
 
 const KEY = "mega_zombies_v2";
+let best = null;
 
 function read() {
     try {
@@ -22,9 +23,9 @@ export const Store = {
     loadSettings() { const d = read(); return cleanSettings(d.settings ?? (d.muted ? { sound: false } : null)); },
     saveSettings(s) { return write({ settings: s }); },
 
-    get best() { return Number(read().best) || 0; },
+    get best() { return best ??= Number(read().best) || 0; }, // asked for several times a second: not read from storage each time
     /** Returns true when this is a new best score. */
-    submitScore(score) { if (score <= Store.best) return false; write({ best: score }); return true; },
+    submitScore(score) { if (score <= Store.best) return false; best = score; write({ best: score }); return true; },
 
 
     /** The Monster Book's pages (see bookPages.js). */

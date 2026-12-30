@@ -81,6 +81,7 @@ export const SECTIONS = [
         { type: "blocks", label: "Blocks in the panel", hint: "Click a block to hide or show it." },
     ] },
     { id: "screen", title: "Screen", items: [
+        pick("device", "Device", "auto", [["auto", "Auto"], ["desktop", "Computer"], ["tablet", "iPad"], ["phone", "iPhone"]], "Auto finds it: a computer gets mouse and keys, an iPad or iPhone a stick and buttons to touch."),
         number("zoom", "Game scale", 80, 40, 200, 5, "%", "Smaller shows more of the world. Keys + and −, or a pinch on the touchpad, do the same."),
         number("uiSize", "Panel and text size", 100, 70, 150, 5, "%"),
         number("nightDark", "Night darkness", 100, 0, 120, 5, "%"),
@@ -122,7 +123,7 @@ export const START = Object.freeze({
     weather: false, wOften: 1, wLength: 1, wPower: 1, wBreaks: true, snowSlows: true,
     w_wind: true, w_snow: true, w_storm: true, w_tornado: true, w_fog: true, w_meteors: true,
     bStrength: 3.8, turretPower: 3.2, turretRange: 1.7, tntPower: 2.5,
-    zoom: 68.66, uiSize: 95, nightDark: 30, tilt: 10, view3d: true,
+    device: "auto", zoom: 68.66, uiSize: 95, nightDark: 30, tilt: 10, view3d: true,
     showMap: false, showScore: true, banners: true, marks: true, bars: true, bits: true, shake: true, flashes: true, sound: true, volume: 50,
 });
 

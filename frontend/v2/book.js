@@ -69,6 +69,7 @@ export class MonsterBook {
     constructor({ stage, slot, speak, banner, ding, onOpen, store }) {
         Object.assign(this, { speak, banner, ding, onOpen, store });
         this.pages = cleanPages(store.book());
+        addEventListener("resize", () => { if (this.isOpen) this.fit(); });
         this.index = Math.max(0, this.pages.length - 1);
         this.isOpen = false;
 
@@ -169,7 +170,7 @@ export class MonsterBook {
         if (!b.width) return null;
         const dx = i.left + i.width / 2 - (b.left + b.width / 2), dy = i.top + i.height / 2 - (b.top + b.height / 2), k = Math.max(0.05, i.width / b.width);
         const small = { transform: `translate(${dx}px, ${dy}px) scale(${k})`, opacity: 0.4 }, big = { transform: "none", opacity: 1 };
-        return this.bookEl.animate(out ? [small, big] : [big, small], { duration: 340, easing: out ? "cubic-bezier(.2,1.4,.4,1)" : "ease-in", fill: out ? "none" : "forwards" });
+        return this.bookEl.animate(out ? [small, big] : [big, small], { duration: 340, easing: out ? "cubic-bezier(.16,1,.3,1)" : "ease-in", fill: out ? "none" : "forwards" });
     }
 
     turn(by) {
@@ -205,7 +206,6 @@ export class MonsterBook {
         this.page = page;
         this.actor = actorOf(page);
         this.box = measure(page);
-        this.buffer = el("canvas", { width: this.box.w, height: this.box.h });
         this.fit();
         this.infoEl.replaceChildren(
             el("div", { className: `team ${page.team}`, textContent: page.team === "bad" ? "Evil" : "Friend" }),
@@ -237,10 +237,13 @@ export class MonsterBook {
     fit() {
         if (!this.box) return;
         const w = this.stageEl.clientWidth || 200, h = this.stageEl.clientHeight || 200;
-        const k = Math.min(w / this.box.w, h / this.box.h);
-        this.canvas.width = this.box.w; this.canvas.height = this.box.h;
-        this.canvas.style.width = `${Math.floor(this.box.w * k)}px`;
-        this.canvas.style.height = `${Math.floor(this.box.h * k)}px`;
+        const k = Math.min(w / this.box.w, h / this.box.h), dpr = Math.min(3, window.devicePixelRatio || 1);
+        const cw = Math.floor(this.box.w * k), ch = Math.floor(this.box.h * k);
+        // The monster is drawn at the page's own size, every screen pixel, not a small picture blown up: its smooth shapes stay sharp.
+        this.canvas.width = Math.max(1, Math.round(cw * dpr)); this.canvas.height = Math.max(1, Math.round(ch * dpr));
+        this.canvas.style.width = `${cw}px`;
+        this.canvas.style.height = `${ch}px`;
+        this.k = this.canvas.width / this.box.w;
     }
 
     /** Stars that fly out from the monster as it arrives. */
@@ -260,20 +263,17 @@ export class MonsterBook {
         const step = now => {
             if (!this.isOpen) return;
             const dt = Math.min(0.1, (now - last) / 1000); last = now; t += dt; turnT += dt;
-            if (this.page && this.buffer) {
-                const e = this.actor, c = this.buffer.getContext("2d");
+            if (this.page && this.k) {
+                const e = this.actor, c = this.canvas.getContext("2d"), s = this.k;
                 if (turnT > 3.2) { turnT = 0; e.dir = e.dir === "right" ? "left" : "right"; }
                 e.vx = Math.sin(t * 0.7) > -0.4 ? 0.5 : 0; // mostly walking, sometimes standing still
                 e.walk += dt * (e.vx ? 1 : 0);
                 const breathe = 1 + Math.sin(t * 2.4) * 0.02;
                 c.setTransform(1, 0, 0, 1, 0, 0);
-                c.clearRect(0, 0, this.buffer.width, this.buffer.height);
-                c.setTransform(1, 0, 0, breathe, -this.box.x, -this.box.y + FEET_Y * (1 - breathe));
+                c.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                c.setTransform(s, 0, 0, s * breathe, -this.box.x * s, (-this.box.y + FEET_Y * (1 - breathe)) * s);
                 try { drawCreature(c, FEET_X, FEET_Y, e, t); } catch { /* nothing to draw */ }
                 c.globalAlpha = 1;
-                const out = this.canvas.getContext("2d");
-                out.clearRect(0, 0, this.canvas.width, this.canvas.height);
-                out.drawImage(this.buffer, 0, 0);
             }
             this.raf = requestAnimationFrame(step);
         };

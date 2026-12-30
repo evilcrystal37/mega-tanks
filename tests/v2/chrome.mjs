@@ -42,7 +42,11 @@ async function launch() {
     return { child, profile, endpoint };
 }
 
-export async function openPage(url, { width = 1440, height = 900 } = {}) {
+/**
+ * Open a page. `touch` makes it a touch screen with fingers for pointers, like
+ * an iPhone or iPad (`scale` its pixel density).
+ */
+export async function openPage(url, { width = 1440, height = 900, touch: fingers = false, scale = 1 } = {}) {
     // Chrome itself can fail to start on a busy computer, so try twice.
     const { child, profile, endpoint } = await launch().catch(e => { console.log(e.message); return launch(); });
     const tab = (await (await fetch(`http://${new URL(endpoint).host}/json`)).json()).find(t => t.type === "page");
@@ -59,21 +63,30 @@ export async function openPage(url, { width = 1440, height = 900 } = {}) {
         on[m.method]?.(m.params);
     };
     const send = (method, params = {}) => new Promise((a, b) => { waiting.set(++n, [a, b]); ws.send(JSON.stringify({ id: n, method, params })); });
-    await Promise.all([send("Runtime.enable"), send("Log.enable"), send("Page.enable"), send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false })]);
+    await Promise.all([send("Runtime.enable"), send("Log.enable"), send("Page.enable"), send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: fingers, screenWidth: width, screenHeight: height })]);
+    if (fingers) await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     const loaded = new Promise(r => { on["Page.loadEventFired"] = r; });
     await send("Page.navigate", { url });
     await loaded;
 
     const ev = async expression => {
-        const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+        const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })
+            .catch(e => { throw new Error(`${e.message}, in the page expression: ${expression.slice(0, 160)}`); });
         if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
         return r.result.value;
     };
     const VK = { Space: 32, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
     const key = (type, code) => send("Input.dispatchKeyEvent", { type, code, key: code === "Space" ? " " : code.replace("Key", "").toLowerCase(), windowsVirtualKeyCode: VK[code] ?? code.charCodeAt(3) });
     const mouse = (type, [x, y], button = "none", buttons = 0) => send("Input.dispatchMouseEvent", { type, x, y, button, buttons, clickCount: type === "mouseMoved" ? 0 : 1 });
+    /** Fingers: `points` is a list of [x, y] (one per finger); "touchEnd" lifts them all. */
+    const touch = (type, points = []) => send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
     return {
-        send, ev, errors, mouse,
+        send, ev, errors, mouse, touch,
+        /** A finger taps an element given as a page expression. */
+        tap: async expression => {
+            const at = await ev(`(() => { const e = ${expression}; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+            await touch("touchStart", [at]); await touch("touchEnd");
+        },
         until: async (expression, ms = 10000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await ev(`!!(${expression})`)) return; await sleep(30); } throw new Error(`timeout: ${expression}`); },
         down: code => key("keyDown", code), up: code => key("keyUp", code),
         press: async code => { await key("keyDown", code); await key("keyUp", code); },

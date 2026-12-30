@@ -9,7 +9,7 @@ import { TREASURES, TREASURE } from "./treasures.js";
 import { legendFor } from "./legends.js";
 import { PLANS, mixGenes } from "./genes.js";
 import { makeWeapon, weaponName, weaponStats, fireWeapon, stepMagicShot, landStrike, stepStatus, HOWS } from "./weapons.js";
-import { W, H, makeRng, pathField } from "./world.js";
+import { W, H, makeRng, pathField, spread } from "./world.js";
 import { stepCreature, spawnCreature, pickCreatureType, CREATURES } from "./creatures.js";
 import { DEFAULTS } from "./settings.js";
 import { UNIT, fitsHabitat } from "./units.js";
@@ -23,6 +23,10 @@ const SHOOTERS = {
     [B.SNOW_TURRET]: { reach: 7, wait: 0.8, speed: 11, shot: { type: "snow", dmg: 1 } },
     [B.CANNON]: { reach: 9, wait: 2.6, speed: 11, shot: { type: "ball", dmg: 7 } },
 };
+
+/** Blocks that do something by themselves. */
+const WORKING = new Uint8Array(256);
+for (const id of [...Object.keys(SHOOTERS), B.PORTAL, B.CAMPFIRE]) WORKING[id] = 1;
 
 export const ZOMBIES = {
     shambler: { hp: 12, speed: 1.35, dmg: 3, smash: 6, score: 10, rad: 0.3 },
@@ -42,8 +46,18 @@ export const WRONG_LIMIT = 2, ALARM_TIME = 2, EVIL_CHANCE = 0.35;
 /** Seconds the mixer shakes before the monster comes out. */
 const MIX_TIME = 2.4;
 
-export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+export const dist = (a, b) => { const x = a.x - b.x, y = a.y - b.y; return Math.sqrt(x * x + y * y); }; // much faster than Math.hypot, and called most of all
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/** The map in squares of 4 × 4 tiles, to find who is near without asking everyone. */
+const BIN = 4, BINS_X = Math.ceil(W / BIN), BINS_Y = Math.ceil(H / BIN);
+const binX = x => clamp(Math.floor(x / BIN), 0, BINS_X - 1) || 0, binY = y => clamp(Math.floor(y / BIN), 0, BINS_Y - 1) || 0;
+const binAt = (x, y) => binY(y) * BINS_X + binX(x);
+const makeSide = () => ({ list: [], fresh: false, binned: false, bins: new Int32Array(BINS_X * BINS_Y), next: new Int32Array(8192) });
+const cellOf = e => clamp(Math.floor(e.y), 0, H - 1) * W + clamp(Math.floor(e.x), 0, W - 1);
+/** Seconds between new routes to a whole side, and to one target; and how many of the latter are worked out in one step. */
+const HORDE = 150; // zombies, from which on they think in turns
+const FLOW_EVERY = 0.35, ROUTE_EVERY = 0.6, ROUTES_A_STEP = 2;
 
 /** Bad guys hit walls this much harder than the plain numbers, so walls really fall. */
 const WALL_HIT = 2;
@@ -68,6 +82,11 @@ export class Game {
         this.kills = 0;
         this.lives = settings.lives;
         this.nextId = 1;
+        this.stepping = false; // inside step(): lists of who is on which side are shared
+        this.sides = { good: makeSide(), bad: makeSide() };
+        this.lookouts = new WeakMap(); // whom each one saw nearest, see nearestSeen()
+        this.flows = [];          // routes to the nearest of a whole side, see flow()
+        this.routes = new Map();  // routes to one target, see route()
 
         this.zombies = [];
         this.creatures = [];
@@ -144,12 +163,43 @@ export class Game {
     get frozen() { return this.snow > 0.45; }
 
     /** The bad side: everything the player, turrets and arrows can hit. */
-    foes() { return [...this.zombies.filter(z => !z.held), ...this.creatures.filter(c => c.team === "bad" && !c.buried && !c.held)]; }
+    foes() { return this.side("bad").list; }
 
     /** The good side: the player and the creatures fighting with him. */
-    goodies() {
-        const p = this.player;
-        return [...(p.dead || p.hidden ? [] : [p]), ...this.creatures.filter(c => c.team === "good" && !c.buried && !c.held && c.type !== "hero")];
+    goodies() { return this.side("good").list; }
+
+    /**
+     * One side's list. During a step it is made once and shared, since hundreds ask for it; whoever dies
+     * meanwhile stays in it, marked `gone`. Between steps it is always made new.
+     */
+    side(which) {
+        const s = this.sides[which];
+        if (this.stepping && s.fresh) return s;
+        s.fresh = true; s.binned = false;
+        const list = s.list = [], p = this.player;
+        if (which === "bad") {
+            for (const z of this.zombies) if (!z.held) list.push(z);
+            for (const c of this.creatures) if (c.team === "bad" && !c.buried && !c.held) list.push(c);
+        } else {
+            if (!p.dead && !p.hidden) list.push(p);
+            for (const c of this.creatures) if (c.team === "good" && !c.buried && !c.held && c.type !== "hero") list.push(c);
+        }
+        return s;
+    }
+
+    /** Those of one side who are, or may be, within `r` tiles of (x, y): check the distance after. Far quicker than going through everyone. */
+    around(which, x, y, r) {
+        const s = this.side(which);
+        if (s.list.length < 24) return s.list;
+        if (!s.binned) {
+            s.binned = true;
+            s.bins.fill(-1);
+            s.list.forEach((e, i) => { const b = binAt(e.x, e.y); s.next[i] = s.bins[b]; s.bins[b] = i; });
+        }
+        const out = [], pad = r + 0.6; // a little more, for those who moved since the start of the step
+        const x0 = binX(x - pad), x1 = binX(x + pad), y1 = binY(y + pad);
+        for (let by = binY(y - pad); by <= y1; by++) for (let bx = x0; bx <= x1; bx++) for (let i = s.bins[by * BINS_X + bx]; i >= 0; i = s.next[i]) out.push(s.list[i]);
+        return out;
     }
 
     blockAt(e) { return this.world.get(Math.floor(e.x), Math.floor(e.y)); }
@@ -163,8 +213,9 @@ export class Game {
     }
 
     solidFor(e, cx, cy) {
-        const id = this.world.get(cx, cy);
-        if (id < 0) return true;
+        if (!(cx >= 0 && cy >= 0 && cx < W && cy < H)) return true;
+        const id = this.world.cells[cy * W + cx];
+        if (id === AIR) return false; // nearly always
         if (e.kind === "shot") return !!BLOCKS[id].solid && !BLOCKS[id].low;
         if (id === B.DOOR && e.kind === "player") return false;
         return !!BLOCKS[id].solid;
@@ -300,12 +351,15 @@ export class Game {
      * `height(e)` is how tall it is drawn, in tiles, so big ones can be caught
      * by the head. Where pictures overlap, the one whose middle is nearest wins.
      */
+    /** Can the hand pick this one up? */
+    canGrab(e) { return !!e && !e.gone && !e.buried && e.type !== "hero" && !e.ridden && !e.dead; }
+
     grabAt(x, y, height = () => 1.6) {
         let best = null, bd = Infinity;
         for (const e of [...this.zombies, ...this.creatures]) {
-            if (e.gone || e.buried || e.type === "hero" || e.ridden) continue;
-            const h = Math.max(0.8, height(e)), feet = e.y - (e.z ?? 0), half = Math.max(0.55, e.rad + 0.35, h * 0.3);
-            if (Math.abs(x - e.x) > half || y < feet - h - 0.2 || y > feet + 0.4) continue;
+            if (!this.canGrab(e)) continue;
+            const h = Math.max(0.8, height(e)), feet = e.y - (e.z ?? 0), half = Math.max(0.75, e.rad + 0.55, h * 0.35); // a little room to spare
+            if (Math.abs(x - e.x) > half || y < feet - h - 0.4 || y > feet + 0.6) continue;
             const d = Math.hypot(e.x - x, feet - h / 2 - y);
             if (d < bd) { bd = d; best = e; }
         }
@@ -568,7 +622,7 @@ export class Game {
     swallow(e, h = this.hole()) {
         Object.assign(e, { gone: true, held: null });
         this.chewing.push({ t: HOLE_CHEW + this.rng() * 0.5, what: e.type === "mutant" || e.type === "legend" ? "mutant" : "alive" });
-        this.emit("swallow", { x: e.x, y: e.y, hx: h.x, hy: h.y, kind: e.kind, type: e.type, team: e.team, size: e.size ?? 1 });
+        this.emit("swallow", { x: e.x, y: e.y, hx: h.x, hy: h.y, kind: e.kind, type: e.type, team: e.team, size: e.size ?? 1, who: e });
     }
 
     /** A held creature let go on the black hole: recycled. */
@@ -821,26 +875,42 @@ export class Game {
             return;
         }
 
+        this.stepping = true;
+        this.routesLeft = ROUTES_A_STEP; this.flowsLeft = 1; this.steps = (this.steps ?? 0) + 1;
+        this.newSides();
+        try { this.stepPlay(dt); } finally { this.stepping = false; }
+    }
+
+    /** Someone came, died, hid or changed sides: list both sides again when next asked. */
+    newSides() { this.sides.good.fresh = this.sides.bad.fresh = false; }
+
+    stepPlay(dt) {
         this.followSettings();
         this.stepCycle(dt);
         stepWeather(this, dt);
+        this.newSides();
 
         this.fieldT -= dt;
         if (this.fieldT <= 0) { this.fieldT = 0.35; this.refreshFields(); }
 
         this.stepPlayer(dt);
-        for (const z of this.zombies) if (!z.gone && !z.held) this.stepZombie(z, dt);
+        this.newSides();
+        // A horde thinks in turns: half of it each step, while the other half walks on.
+        const turns = this.zombies.length > HORDE;
+        for (const z of this.zombies) if (!z.gone && !z.held) { if (turns && (z.id + this.steps) % 2 && z.z === 0) this.coast(z, dt); else this.stepZombie(z, dt); }
         this.separate();
         for (const c of this.creatures) if (!c.gone && !c.held && !c.ridden) stepCreature(this, c, dt);
+        this.newSides();
         for (const e of [this.player, ...this.zombies, ...this.creatures]) if (e.burn > 0 || e.poison > 0 || e.chill > 0) stepStatus(this, e, dt);
         this.stepShots(dt);
+        this.newSides();
         this.stepStrikes(dt);
         if (this.mode !== "build") this.stepHole(dt);
         this.stepBlocks(dt);
         this.stepPickups(dt);
 
         this.hazT -= dt;
-        if (this.hazT <= 0) { this.hazT = 0.5; for (const e of this.bodies()) this.floorHazard(e); }
+        if (this.hazT <= 0) { this.hazT = 0.5; this.newSides(); for (const e of this.bodies()) this.floorHazard(e); }
 
         this.zombies = this.zombies.filter(z => !z.gone);
         this.creatures = this.creatures.filter(c => !c.gone);
@@ -1117,12 +1187,12 @@ export class Game {
         return best;
     }
 
-    /** Climb on: a jump, a scramble up its side, then into the saddle. */
+    /** Get inside: the hero shrinks and dives into the monster, then steers it from within (hidden). */
     mount(e = this.rideTarget()) {
         const p = this.player;
         if (!e || p.riding) return false;
         p.riding = e;
-        p.climb = { t: 0, dur: 0.85, fx: p.x, fy: p.y, side: p.x < e.x ? -1 : 1 };
+        p.climb = { t: 0, dur: 0.45, fx: p.x, fy: p.y, side: p.x < e.x ? -1 : 1 };
         p.vx = p.vy = 0; p.z = 0; p.vz = 0;
         p.dir = p.x < e.x ? "right" : "left"; p.aim = { x: p.x < e.x ? 1 : -1, y: 0 };
         e.ridden = true; e.vx = e.vy = 0; e.target = null;
@@ -1175,7 +1245,7 @@ export class Game {
         p.hidden = false;
         // The fight button fires the monster's weapon.
         e.wcd = Math.max(0, (e.wcd ?? 0) - dt);
-        const st = weaponStats(e.weapon), held = HOWS[e.weapon.how].held;
+        const st = weaponStats(e.weapon, e.size), held = HOWS[e.weapon.how].held;
         let aim = p.aim, target = null, best = st.range + 1;
         for (const f of this.foes()) { // help the aim, like the bow does
             const d = dist(e, f);
@@ -1262,7 +1332,7 @@ export class Game {
                 this.emit("thunk", { x: s.x, y: s.y, id: d.id });
                 continue;
             }
-            const targets = (s.hits ?? (s.team === "player" ? "bad" : "good")) === "bad" ? this.foes() : this.goodies();
+            const targets = this.around(s.hits ?? (s.team === "player" ? "bad" : "good"), s.x, s.y, 2);
             for (const e of targets) {
                 if (e.gone || e.buried || dist(s, e) > e.rad + 0.3) continue;
                 s.gone = true;
@@ -1328,11 +1398,14 @@ export class Game {
             this.turrets = new Map();
             this.campfires = [];
             this.portals = [];
-            world.cells.forEach((id, i) => {
+            const { cells } = world;
+            for (let i = 0; i < cells.length; i++) {
+                const id = cells[i];
+                if (!WORKING[id]) continue;
                 if (SHOOTERS[id]) this.turrets.set(i, old.get(i) ?? 0.4);
                 else if (id === B.PORTAL) this.portals.push(i);
                 else if (id === B.CAMPFIRE) this.campfires.push({ x: i % W + 0.5, y: Math.floor(i / W) + 0.5 });
-            });
+            }
             this.findMixer();
         }
         const m = this.mixer;
@@ -1357,7 +1430,7 @@ export class Game {
             const gun = SHOOTERS[world.cells[i]];
             if (!gun) continue; // broken a moment ago
             let best = gun.reach * this.cfg.turretRange, aim = null;
-            for (const e of this.foes()) { const d = dist(t, e); if (d < best) { best = d; aim = e; } }
+            for (const e of this.around("bad", t.x, t.y, best)) { const d = dist(t, e); if (!e.gone && d < best) { best = d; aim = e; } }
             if (!aim) { this.turrets.set(i, 0.2); continue; }
             this.turrets.set(i, gun.wait);
             const d = best || 1;
@@ -1389,6 +1462,13 @@ export class Game {
     /** An open cell on the edge of the world, away from the player. */
     edgeSpot(minDist = 10) {
         const p = this.player;
+        // On a big map: just out of sight round the hero, so the night's zombies arrive in time.
+        if (!p.dead && Math.min(W, H) > 80) for (let n = 0; n < 60; n++) {
+            const a = this.rng() * Math.PI * 2, r = Math.max(minDist, 18) + this.rng() * 8;
+            const x = Math.floor(p.x + Math.cos(a) * r), y = Math.floor(p.y + Math.sin(a) * r * 0.75);
+            if (!this.world.inside(x, y) || this.solidFor({}, x, y) || this.world.get(x, y) === B.LAVA) continue;
+            return { x: x + 0.5, y: y + 0.5 };
+        }
         for (let n = 0; n < 60; n++) {
             const side = Math.floor(this.rng() * 4), deep = Math.floor(this.rng() * 3) + (n > 40 ? 6 : 0);
             const x = side < 2 ? Math.floor(this.rng() * W) : side === 2 ? deep : W - 1 - deep;
@@ -1418,6 +1498,18 @@ export class Game {
         return z;
     }
 
+    /** Walk on as before, without looking round: for zombies whose turn to think is the next step. */
+    coast(z, dt) {
+        z.atk = Math.max(0, z.atk - dt);
+        z.flash = Math.max(0, z.flash - dt);
+        z.web = Math.max(0, (z.web ?? 0) - dt);
+        if (z.burning) z.hp -= dt * 2.5; // its next turn sees to the rest
+        const nx = z.x + z.vx * dt, ny = z.y + z.vy * dt;
+        if (!this.hit(z, nx, z.y)) z.x = clamp(nx, z.rad, W - z.rad - 0.001);
+        if (!this.hit(z, z.x, ny)) z.y = clamp(ny, z.rad, H - z.rad - 0.001);
+        z.walk += Math.sqrt(z.vx * z.vx + z.vy * z.vy) * dt;
+    }
+
     stepZombie(z, dt) {
         const d = ZOMBIES[z.type], p = this.player, speed = z.speed * this.cfg.zSpeed;
         z.atk = Math.max(0, z.atk - dt);
@@ -1432,8 +1524,8 @@ export class Game {
         const seesPlayer = !p.dead && !(p.hidden && dist(z, p) > 1.6);
         let prey = null, pd = Infinity;
         if (seesPlayer) { prey = p; pd = dist(z, p); }
-        for (const c of this.creatures) {
-            if (c.team !== "good" || c.buried || c.type === "hero") continue;
+        for (const c of this.around("good", z.x, z.y, 2.5)) {
+            if (c === p || c.gone) continue;
             const cd = dist(z, c);
             if (cd < Math.min(2.5, pd)) { prey = c; pd = cd; }
         }
@@ -1461,8 +1553,7 @@ export class Game {
 
         // In a battle, or with nobody else to go for, hunt the nearest good guy.
         if (this.battle || !goal) {
-            let near = null, nd = Infinity;
-            for (const e of this.goodies()) { const ed = dist(z, e); if (ed < nd) { near = e; nd = ed; } }
+            const near = this.nearestWalk(z, "good", d.smash * this.cfg.zBreak > 0) ?? this.nearestSeen(z, "good");
             if (near) { this.chase(z, near, speed, d.smash * this.cfg.zBreak, dt); return; }
         }
         if (prey && prey !== p && pd < 2.5) this.walkTo(z, prey, speed, dt);
@@ -1495,13 +1586,75 @@ export class Game {
      */
     chase(e, t, speed, smash, dt) {
         if (t === this.player && smash > 0) { this.follow(e, this.fields.player, t, speed, smash, dt); return; }
-        e.pathT = (e.pathT ?? 0) - dt;
-        if (e.pathT <= 0 || (e.pathTo !== t && e.pathT < 0.4)) {
-            e.pathT = 0.6;
-            e.pathTo = t;
-            e.field = pathField(this.world, clamp(Math.floor(t.x), 0, W - 1), clamp(Math.floor(t.y), 0, H - 1), e.field, smash > 0);
+        const side = t.kind === "zombie" || t.team === "bad" ? "bad" : "good", f = this.flow(side, smash > 0);
+        if (f.list[f.owner[cellOf(e)]] === t && f.field[cellOf(e)] < Infinity) { this.follow(e, f.field, t, speed, smash, dt); return; }
+        const field = this.route(t, smash > 0); // after someone else than the nearest
+        if (field) this.follow(e, field, t, speed, smash, dt);
+        else if (f.field[cellOf(e)] < Infinity) this.follow(e, f.field, t, speed, smash, dt);
+        else this.walkTo(e, t, speed, dt);
+    }
+
+    /**
+     * The way from every cell to the nearest one of a side, and who that is: one map for everyone who hunts that
+     * side, instead of one for each hunter. `smash`: walls can be broken through, at a price.
+     */
+    flow(side, smash) {
+        const key = (side === "good" ? 2 : 0) + (smash ? 1 : 0), f = this.flows[key] ??= { at: -Infinity, field: new Float32Array(W * H), owner: new Int16Array(W * H), list: [] };
+        const { list } = this.side(side), age = this.time - f.at;
+        const crowd = list.length >= 40;
+        // Someone came or went: at once in a small fight. In a big one the way changes little: a bit later, and one map a step.
+        if (crowd ? age < FLOW_EVERY || (this.flowsLeft <= 0 && age < 1) : age < FLOW_EVERY && list.length === f.list.length) return f;
+        this.flowsLeft--;
+        f.at = this.time;
+        f.list = list.filter(e => !e.gone && !e.dead && Number.isFinite(e.x + e.y) && (smash || !BLOCKS[this.world.cells[cellOf(e)]].solid));
+        spread(this.world, f.list.map(cellOf), f.field, f.owner, smash);
+        if (f.list.length !== list.length) f.list.length = list.length; // so a same-sized side is known as unchanged; the holes are nobody's
+        return f;
+    }
+
+    /** The one of a side that `e` can walk to soonest, or null. */
+    nearestWalk(e, side, smash) {
+        const f = this.flow(side, smash);
+        let i = cellOf(e);
+        if (f.field[i] === Infinity) { // standing in a wall's cell: from the open cell beside it
+            i = [i - 1, i + 1, i - W, i + W].find(k => f.field[k] < Infinity);
+            if (i === undefined) return null;
         }
-        this.follow(e, e.field, t, speed, smash, dt);
+        const t = f.list[f.owner[i]];
+        return !t || t.gone || t.dead || t.held || t.buried || t === e ? null : t;
+    }
+
+    /** The nearest of a side in a straight line. In a big fight each one looks round only a few times a second. */
+    nearestSeen(e, side) {
+        const { list } = this.side(side), was = this.lookouts.get(e), t = was?.t; // kept beside the creatures, not on them: they would hold on to each other after they are gone
+        if (list.length >= 40 && t && was.side === side && this.time < was.until && !t.gone && !t.dead && !t.held && !t.buried && !t.hidden) return t;
+        let best = null, bd = Infinity;
+        for (const o of list) {
+            if (o.gone || o === e) continue;
+            const dx = o.x - e.x, dy = o.y - e.y, d = dx * dx + dy * dy;
+            if (d < bd) { bd = d; best = o; }
+        }
+        this.lookouts.set(e, { t: best, side, until: this.time + 0.2 + (e.id % 10) * 0.02 });
+        return best;
+    }
+
+    /** The way to one target, shared by all who go after it. Only a few new ones a step: null when it has to wait. */
+    route(t, smash) {
+        const key = `${t.kind}${t.id}${smash}`, r = this.routes.get(key);
+        if (r && this.time - r.at < ROUTE_EVERY) return r.field;
+        if (this.routesLeft <= 0) return r?.field ?? null;
+        this.routesLeft--;
+        const cell = cellOf(t), field = pathField(this.world, cell % W, Math.floor(cell / W), r?.field ?? this.oldRoute(), smash);
+        this.routes.delete(key);
+        this.routes.set(key, { at: this.time, field });
+        return field;
+    }
+    /** The longest unused route's array, to write over, once there are many. */
+    oldRoute() {
+        if (this.routes.size < 48) return undefined;
+        const [key, r] = this.routes.entries().next().value;
+        this.routes.delete(key);
+        return r.field;
     }
 
     /** Walk down a path field; smash the block in the way if there is one. */
@@ -1512,6 +1665,7 @@ export class Game {
             return;
         }
         let best = field[cy * W + cx], nx = cx, ny = cy;
+        if (best === Infinity && body) { this.walkTo(e, body, speed, dt); return; } // too far for the path: straight there, until it is near
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
             if (!dx && !dy) continue;
             const x = cx + dx, y = cy + dy;
@@ -1543,18 +1697,28 @@ export class Game {
         return false;
     }
 
-    /** Keep zombies from standing inside each other. */
+    /** Keep zombies from standing inside each other. Each looks only at those in its own cell and the cells round it. */
     separate() {
-        const z = this.zombies;
-        for (let i = 0; i < z.length; i++) for (let j = i + 1; j < z.length; j++) {
-            const a = z[i], b = z[j];
-            if (a.held || b.held) continue;
-            const dx = b.x - a.x, dy = b.y - a.y, min = a.rad + b.rad;
-            if (Math.abs(dx) > min || Math.abs(dy) > min) continue;
-            const d = Math.hypot(dx, dy) || 0.01;
-            if (d >= min) continue;
-            const k = (min - d) * 4 / d;
-            a.vx -= dx * k; a.vy -= dy * k; b.vx += dx * k; b.vy += dy * k;
+        const z = this.zombies, n = z.length;
+        if (n < 2) return;
+        this.crowd ??= new Int32Array(W * H);
+        if (!this.crowdNext || this.crowdNext.length < n) this.crowdNext = new Int32Array(n * 2);
+        const { crowd, crowdNext } = this;
+        crowd.fill(-1);
+        for (let i = 0; i < n; i++) {
+            const a = z[i];
+            if (a.held) continue;
+            const cx = clamp(Math.floor(a.x), 0, W - 1), cy = clamp(Math.floor(a.y), 0, H - 1);
+            for (let y = Math.max(0, cy - 1); y <= cy + 1 && y < H; y++) for (let x = Math.max(0, cx - 1); x <= cx + 1 && x < W; x++) for (let j = crowd[y * W + x]; j >= 0; j = crowdNext[j]) {
+                const b = z[j], dx = b.x - a.x, dy = b.y - a.y, min = a.rad + b.rad;
+                if (Math.abs(dx) > min || Math.abs(dy) > min) continue;
+                const d = Math.sqrt(dx * dx + dy * dy) || 0.01;
+                if (d >= min) continue;
+                const k = (min - d) * 4 / d;
+                a.vx -= dx * k; a.vy -= dy * k; b.vx += dx * k; b.vy += dy * k;
+            }
+            const at = cy * W + cx;
+            crowdNext[i] = crowd[at]; crowd[at] = i;
         }
     }
 }
@@ -1609,7 +1773,58 @@ function partTags(p) {
 }
 
 export { PLANS };
-export const MOODS = ["cute", "creepy", "scary", "tall"];
+export const MOODS = ["cute", "shiny", "candy", "silly", "slimy", "starry", "robot", "spooky", "creepy", "scary", "tall", "weird", "random"];
+/** How often each kind comes out: a friend, and an evil one. */
+const KIND_ODDS = {
+    good: { cute: 16, shiny: 10, candy: 8, silly: 9, slimy: 9, starry: 8, robot: 8, spooky: 8, creepy: 6, scary: 4, tall: 6, weird: 5, random: 8 },
+    evil: { cute: 2, shiny: 3, candy: 2, silly: 2, slimy: 8, starry: 6, robot: 8, spooky: 15, creepy: 15, scary: 19, tall: 11, weird: 9, random: 7 },
+};
+/** What went in makes some kinds likelier: by the name of a block or creature. */
+const KIND_LEAN = [
+    [/gold|glass|crystal|diamond|ice|lamp/i, { shiny: 5 }], [/iron|cannon|turret|tv|fridge|stove|zap|piano|clock|knight/i, { robot: 5 }],
+    [/cake|rainbow|flower|blossom|candy|pink/i, { candy: 5, cute: 2 }], [/water|sink|bath|toilet|fish|piranha|kraken|orca|whale|spitter|leviathan/i, { slimy: 4 }],
+    [/ghost|web|pumpkin|bone|skelet|wither|shambler|torch/i, { spooky: 5 }], [/portal|hole|dragon|obsidian|falsity|error|script/i, { starry: 5 }],
+    [/jacky|clown|spring|music|note|toy|chicken/i, { silly: 5 }], [/cat|dog|bunny|sheep|bird|cow|pig|horse/i, { cute: 1.6 }], [/lava|fire|tnt|brute|ignis/i, { scary: 2.5 }],
+];
+/** Each kind's skin (painted on every round part of its body), eyes, mouths and hats; `form` is how often it is built in a horror form. */
+const KINDS = {
+    cute: { eyes: ["big", "big", "big", "big1"], mouth: ["smile", "tongue", "cat", "open"], hat: ["flower"], hats: 0.12 },
+    shiny: { skin: ["metal", "metal", "gem"], eyes: ["star", "star", "big"], mouth: ["smile", "laugh", "cat"], hat: ["crown"], hats: 0.4 },
+    candy: { skin: ["stripes", "sprinkles", "swirl"], eyes: ["heart", "hypno", "big"], mouth: ["laugh", "tongue", "smile"], hat: ["cherry", "cherry", "flower"], hats: 0.5 },
+    silly: { skin: ["patches", "dots", "rainbow"], eyes: ["googly", "googly", "googly3"], mouth: ["laugh", "buck", "tongue", "wobble"], hat: ["clownHat", "comb", "mushroomCap", "nightcap"], hats: 0.6 },
+    slimy: { skin: ["slime"], eyes: ["googly", "googly1", "stalks"], mouth: ["wobble", "laugh", "open"], hats: 0 },
+    starry: { skin: ["stars"], eyes: ["white", "star", "white3"], mouth: ["none", "smile", "carved"], hats: 0 },
+    robot: { skin: ["panels"], eyes: ["visor", "visor", "lamps"], mouth: ["grille", "grille", "none"], hat: ["antenna"], hats: 0.6 },
+    spooky: { skin: ["mist"], eyes: ["carved", "carved", "hollow"], mouth: ["carved", "carved", "stitched"], hat: ["flame", "skull"], hats: 0.3, form: 0.1 },
+    creepy: { eyes: ["huge", "many", "human", "column"], mouth: ["grin", "grin", "stitched", "none"], form: 0.15 },
+    scary: { eyes: ["glow"], mouth: ["maw", "fangs", "maw"], form: 0.2 },
+    tall: { eyes: ["pin"], mouth: ["none", "jaw", "none"] },
+    weird: { eyes: ["void", "void", "huge"], mouth: ["wide", "wide", "grin", "none"], form: 0.95 },
+};
+const any = key => Object.values(KINDS).flatMap(k => k[key] ?? []);
+KINDS.random = { skin: [...any("skin"), null, null], eyes: any("eyes").filter(e => e !== "pin"), mouth: any("mouth"), hat: any("hat"), hats: 0.5, form: 0.15 }; // a bit of everything
+/**
+ * How a mixed monster is built, on top of the body its parts lean to: a thing
+ * on long spider legs, a head on a long snake neck, a beast on stilts, a huge
+ * face on a crawling body, a body that is one big mouth, a worm with a round
+ * mouth of fangs, a hulk with a mouth on its belly, or a thin ribbed figure.
+ * null keeps the plain body.
+ */
+export const FORMS = ["spiderThing", "longNeck", "stiltBeast", "faceCrawler", "mawBody", "worm", "manyMouths", "ribbed"];
+const FORM_ODDS = {
+    crawler: { spiderThing: 6, faceCrawler: 3, null: 1 },
+    centipede: { worm: 4, spiderThing: 4, null: 2 },
+    box: { spiderThing: 5, null: 4, mawBody: 1 },
+    serpent: { longNeck: 5, worm: 4, null: 1 },
+    fish: { worm: 4, longNeck: 2, null: 4 },
+    beast: { stiltBeast: 5, longNeck: 3, faceCrawler: 1, null: 1 },
+    hopper: { stiltBeast: 4, faceCrawler: 3, ribbed: 2, null: 1 },
+    biped: { ribbed: 2, manyMouths: 3, mawBody: 2, faceCrawler: 2, spiderThing: 1, null: 2 },
+    golem: { manyMouths: 6, mawBody: 2, null: 2 },
+    blob: { mawBody: 5, faceCrawler: 3, spiderThing: 1, null: 1 },
+    shell: { mawBody: 3, spiderThing: 3, null: 4 },
+    floater: { null: 1 }, winged: { null: 1 },
+};
 /** What a tall one has for a head. */
 export const TALL_HEADS = ["lamp", "tv", "radio", "bell", "cage", "hands", "skull", "pumpkin",
     "clock", "candle", "mask", "horn", "moon", "lantern", "camera", "fishbowl", "umbrella", "teapot"];
@@ -1654,58 +1869,63 @@ const GENE_MOUTH = { grin: "grin", fangs: "fangs", open: "open", tongue: "tongue
  * How a mixed monster looks: one whole creature, not pieces stitched
  * together. Its body and its features come from what went in (genes.js): a
  * cow brings spots, cow horns and a muzzle; a spider legs, many eyes and fangs;
- * a fridge makes it a fridge come to life. On top of that it has a mood: cute,
- * creepy, scary, or tall (very tall and thin, swaying, an object for a head).
- * Friends are mostly cute; evil ones mostly scary, creepy or tall. Its colours
- * come from its parts (art), tuned to its mood.
+ * a fridge makes it a fridge come to life. On top of that it is of one kind
+ * (its `mood`, see KINDS): cute, shiny, candy, silly, slimy, starry, robot,
+ * spooky, creepy, scary, tall (an object for a head), weird (built in one of
+ * the horror FORMS) or random (a bit of everything). What went in makes some
+ * kinds likelier; evil ones are mostly scary, creepy or spooky. Its colours
+ * come from its parts (art), tuned to its kind.
  */
 export function mutantLook(parts, rng, evil = false) {
     const pick = list => list[Math.floor(rng() * list.length)], chance = p => rng() < p;
     const info = parts.map(partTags), tags = new Set(info.flatMap(i => i.tags)), material = info.find(i => i.material)?.material ?? null;
-    const r = rng();
-    let mood = evil ? (r < 0.42 ? "scary" : r < 0.72 ? "creepy" : r < 0.92 ? "tall" : "cute") : (r < 0.55 ? "cute" : r < 0.76 ? "creepy" : r < 0.88 ? "tall" : "scary");
     const mix = mixGenes(parts, rng), T = mix.traits;
-    if (mix.plan === "stalker" && mood !== "cute") mood = "tall"; // a tall thing in, a tall thing out
-    let plan = mood === "tall" ? "stalker" : mix.plan === "stalker" ? "biped" : mix.plan;
-    if (mood === "tall" && mix.plan !== "stalker" && chance(0.3)) { mood = evil ? "scary" : "creepy"; plan = mix.plan === "stalker" ? "biped" : mix.plan; } // not every one goes tall
+    // The kind: by chance, leaning to what went in.
+    const odds = { ...KIND_ODDS[evil ? "evil" : "good"] };
+    for (const name of parts.map(p => p.kind === "block" ? BLOCKS[p.type]?.name ?? "" : `${p.type}`)) for (const [re, more] of KIND_LEAN) if (re.test(name)) for (const [k, x] of Object.entries(more)) odds[k] *= x;
+    const roll = w => { let r = rng() * Object.values(w).reduce((a, b) => a + b, 0); return Object.keys(w).find(k => (r -= w[k]) < 0) ?? Object.keys(w)[0]; };
+    let mood = roll(odds);
+    if (mix.plan === "stalker" && chance(0.6)) mood = "tall"; // a tall thing in, mostly a tall thing out
+    const plan = mood === "tall" ? "stalker" : mix.plan === "stalker" ? "biped" : mix.plan, kind = KINDS[mood];
     const s = rng();
     const size = mood === "tall" ? 0.62 + rng() * 1.88 // tall for its width, but no taller than a big monster
         : s < 0.22 ? 0.35 + rng() * 0.4 : s < 0.62 ? 0.9 + rng() * 1.3 : s < 0.88 ? 2.5 + rng() * 2.5 : 6 + rng() * 4;
-    const moodEyes = {
-        cute: () => chance(0.15) ? { n: 1, style: "big" } : { n: 2, style: "big" },
-        creepy: () => pick([{ n: 1, style: "huge" }, { n: 5 + Math.floor(rng() * 5), style: "many" }, { n: 2, style: "human" }, { n: 3, style: "column" }]),
-        scary: () => ({ n: pick([2, 2, 3, 4]), style: "glow" }),
-        tall: () => ({ n: pick([0, 2]), style: "pin" }),
-    }[mood]();
-    const geneEyes = GENE_EYES[T.eyes]?.(rng);
-    // A part's eyes win, but a cute one keeps its own sweet eyes unless the part's are just as sweet.
-    const eyes = geneEyes && !(mood === "cute" && !["big", "screen", "keyhole", "huge"].includes(geneEyes.style)) ? geneEyes : moodEyes;
-    const moodMouth = pick({ cute: ["smile", "tongue", "cat", "open"], creepy: ["grin", "grin", "stitched", "none"], scary: ["maw", "fangs", "maw"], tall: ["none", "jaw", "none"] }[mood]);
-    const mouth = GENE_MOUTH[T.jaw] && !(mood === "cute" && ["grin", "fangs", "maw"].includes(GENE_MOUTH[T.jaw])) ? GENE_MOUTH[T.jaw] : moodMouth;
+    // Eyes and mouth. A part's own win where they suit the kind: sweet ones never get a mouth full of fangs.
+    const sweet = ["cute", "candy", "shiny", "silly"].includes(mood);
+    const EYES = { big1: { n: 1, style: "big" }, huge: { n: 1, style: "huge" }, many: { n: 5 + Math.floor(rng() * 5), style: "many" }, column: { n: 3, style: "column" }, glow: { n: pick([2, 2, 3, 4]), style: "glow" }, pin: { n: pick([0, 2]), style: "pin" }, googly1: { n: 1, style: "googly" }, googly3: { n: 3, style: "googly" }, white3: { n: 3, style: "white" } };
+    const eyeName = pick(kind.eyes), geneEyes = GENE_EYES[T.eyes]?.(rng), geneMouth = GENE_MOUTH[T.jaw];
+    const eyes = geneEyes && (sweet ? ["big", "screen", "keyhole", "huge"].includes(geneEyes.style) : !kind.skin || chance(0.35)) ? geneEyes : EYES[eyeName] ?? { n: 2, style: eyeName };
+    const mouth = geneMouth && !(sweet && ["grin", "fangs", "maw"].includes(geneMouth)) && (!kind.skin || chance(0.4)) ? geneMouth : pick(kind.mouth);
+    const hat = T.head ?? (kind.hat && chance(kind.hats) ? pick(kind.hat) : undefined);
     const back = T.back ?? (mood === "scary" && chance(0.35) ? "spikes" : null);
-    const wingStyle = /Wings$/.test(back ?? "") ? back : mood === "cute" ? "featherWings" : "batWings";
+    const wingStyle = /Wings$/.test(back ?? "") ? back : sweet ? "featherWings" : "batWings";
     let head = null;
     if (mood === "tall") head = T.head === "lampshade" ? "lamp" : T.head === "pumpkin" ? "pumpkin" : T.box === "tv" || T.eyes === "screen" ? "tv" : T.head === "threeSkulls" || T.head === "skull" ? "skull" : pick(TALL_HEADS);
+    const formName = roll(FORM_ODDS[plan] ?? { null: 1 }), form = mood === "tall" || formName === "null" || !chance(kind.form ?? 0) ? null : formName;
     const look = {
-        size, mood, plan, material, tags: [...tags].sort(), eyes, mouth, traits: T, from: mix.from,
-        horns: T.horns ?? (chance({ cute: 0.1, creepy: 0.12, scary: 0.4, tall: 0.2 }[mood]) ? (mood === "cute" ? "nubs" : pick(["spike", "ram", "antler"])) : null),
-        ears: T.ears ?? (mood === "cute" && chance(0.4) ? pick(["round", "cat", "bunny"]) : null),
+        size, mood, plan, form, skin: kind.skin ? pick(kind.skin) : null, material, tags: [...tags].sort(), eyes, mouth, traits: hat ? { ...T, head: hat } : T, from: mix.from,
+        horns: T.horns ?? (chance({ scary: 0.4, tall: 0.2, cute: 0.1, shiny: 0.25, random: 0.3 }[mood] ?? 0.12) ? pick(mood === "cute" ? ["nubs"] : mood === "shiny" ? ["unicorn"] : ["spike", "ram", "antler", ...(mood === "random" ? ["unicorn", "nubs"] : [])]) : null),
+        ears: T.ears ?? (chance({ cute: 0.4, candy: 0.4, silly: 0.3, weird: 0.3, random: 0.4 }[mood] ?? 0) ? pick(mood === "weird" ? ["cat", "pointy"] : ["round", "cat", "bunny"]) : null),
         back, wingStyle, spikes: back === "spikes", fins: back === "dorsal",
         wings: plan !== "winged" && /Wings$/.test(back ?? ""),
         tail: T.tail ?? (["beast", "crawler", "biped", "hopper"].includes(plan) && chance(0.25) ? "long" : null),
-        antennae: T.head === "antenna" || (mood === "cute" && !T.head && !T.horns && chance(0.15)),
+        antennae: hat === "antenna" || (["cute", "weird", "slimy"].includes(mood) && !hat && !T.horns && chance(0.15)),
         stitches: T.pattern === "rot" || tags.has("rot") || (mood === "creepy" && chance(0.25)),
-        blush: mood === "cute" && chance(0.7), drool: T.jaw === "drool" || (mood === "scary" && chance(0.5)),
+        blush: ["cute", "candy"].includes(mood) && chance(0.7), drool: T.jaw === "drool" || (mood === "scary" && chance(0.5)) || (mood === "creepy" && chance(0.2)),
         heads: T.head === "threeSkulls" ? 3 : plan === "serpent" && chance(0.2) ? 3 : plan === "biped" && chance(0.08) ? 2 : 1,
         legs: plan === "crawler" ? pick([6, 8, 8, 10]) : plan === "centipede" ? 7 + Math.floor(rng() * 4) : 0,
-        box: plan === "box" ? (T.box ?? pick(["chest", "wardrobe", "fridge"])) : null,
+        box: plan === "box" ? (T.box ?? pick(["chest", "wardrobe", "fridge", "house", "house"])) : null,
         head, hue: Math.round((rng() - 0.5) * 40), seed: Math.floor(rng() * 1e6),
     };
     if (look.mood === "tall") look.tall = tallBuild(look.seed);
+    else { // chubby or skinny, squat or stretched, a big head or a small one: silly and random ones the most
+        const far = ["silly", "random", "weird"].includes(mood) ? 1.4 : 1, off = by => 1 + (rng() * 2 - 1) * by * far;
+        look.build = { wide: off(0.2), high: off(0.13), head: mood === "cute" || mood === "candy" ? 1.1 + rng() * 0.4 : off(0.28) };
+    }
     return look;
 }
 
-const MOOD_WORDS = { cute: ["Fluffy", "Cuddly", "Sweet", "Snuggly", "Bubbly"], creepy: ["Smiling", "Hollow", "Whispering", "Crooked", "Pale"], scary: ["Dread", "Fang", "Doom", "Night", "Gloom"], tall: ["The Long", "The Tall", "The Thin", "The Far"] };
+const MOOD_WORDS = { cute: ["Fluffy", "Cuddly", "Sweet", "Snuggly", "Bubbly"], weird: ["Wobbly", "Grinning", "Staring", "Stretchy", "Odd"], shiny: ["Shiny", "Golden", "Sparkly", "Glittery", "Diamond"], candy: ["Candy", "Sugar", "Lollipop", "Yummy", "Jelly"], silly: ["Silly", "Goofy", "Wacky", "Funny", "Giggly"], slimy: ["Slimy", "Gooey", "Drippy", "Sticky", "Squishy"], starry: ["Starry", "Cosmic", "Galaxy", "Moon", "Comet"], robot: ["Robo", "Mecha", "Turbo", "Metal", "Rusty"], spooky: ["Spooky", "Haunted", "Ghostly", "Midnight", "Boo"], random: ["Crazy", "Jumbled", "Wild", "Zany"], creepy: ["Smiling", "Hollow", "Whispering", "Crooked", "Pale"], scary: ["Dread", "Fang", "Doom", "Night", "Gloom"], tall: ["The Long", "The Tall", "The Thin", "The Far"] };
 
 /**
  * Health adds up, speed is the average, it hits like its strongest part, and

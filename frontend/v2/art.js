@@ -595,7 +595,15 @@ export function drawZombie(c, x, y, z) {
 export function bone(c, color, x0, y0, x1, y1, w = 1) {
     c.fillStyle = color;
     const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
-    for (let i = 0; i <= n; i++) c.fillRect(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), w, w);
+    // Pixels in one column (or one row) are painted together as a strip: most limbs are long and nearly straight.
+    const down = Math.abs(y1 - y0) >= Math.abs(x1 - x0);
+    let ax = 0, ay = 0, bx = 0, by = 0;
+    for (let i = 0; i <= n + 1; i++) {
+        const x = Math.round(x0 + (x1 - x0) * i / n), y = Math.round(y0 + (y1 - y0) * i / n);
+        if (i > 0 && (i > n || (down ? x !== bx : y !== by))) { c.fillRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax) + w, Math.abs(by - ay) + w); ax = x; ay = y; }
+        if (i === 0) { ax = x; ay = y; }
+        bx = x; by = y;
+    }
 }
 
 const RAPTOR = [

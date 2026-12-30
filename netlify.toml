@@ -1,0 +1,13 @@
+# The online version of Mega Monsters (V2). It runs all in the browser, so
+# Netlify only serves the files in frontend/v2: nothing to build, no server.
+# Mega Tanks (V1) needs the Python server and is not part of it.
+[build]
+  publish = "frontend/v2"
+  command = ""
+
+# Always check for a newer version, so an update shows on the next visit.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+    X-Content-Type-Options = "nosniff"

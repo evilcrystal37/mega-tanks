@@ -105,13 +105,16 @@ export function allWeapons() {
 const fits = (el, how) => ELEMENTS[el].builds ? BUILDER_HOWS.includes(how) : !HOWS[how].builder;
 const modFits = (mod, how) => !MODS[mod].bolt || HOWS[how].bolt;
 
+/** The newer kinds of monster choose their weapons like an older one. */
+const LIKE = { shiny: "cute", candy: "cute", silly: "cute", slimy: "cute", weird: "creepy", spooky: "creepy", starry: "tall", robot: "scary" };
+
 /** A weapon that suits the monster: its mood, what it is made of, what went into it. */
 export function makeWeapon(rng, look = {}) {
-    const mood = look.mood ?? "cute", tags = look.tags ?? [], mat = look.material;
+    const mood = look.mood ?? "weird", tags = look.tags ?? [], mat = look.material;
     const pick = list => { let sum = 0; for (const [, w] of list) sum += w; let r = rng() * sum; for (const [v, w] of list) if ((r -= w) <= 0) return v; return list[list.length - 1][0]; };
     const el = pick(Object.entries(ELEMENTS).map(([id, e]) => {
         let w = 1;
-        if (e.moods?.split(" ").includes(mood)) w += 3;
+        if (e.moods?.split(" ").includes(LIKE[mood] ?? mood)) w += 3;
         if (mat && e.mat === mat) w += 14; // an ice monster mostly gets something cold
         if (e.tags && tags.some(t => e.tags.split(" ").includes(t))) w += 3;
         if (e.builds) w *= 0.5; // there are many builders; they should not crowd out the rest
@@ -124,14 +127,17 @@ export function makeWeapon(rng, look = {}) {
     return { el, how, mod };
 }
 
-/** The numbers a weapon fires with, once per weapon. */
-export function weaponStats(w) {
+/** How much farther a monster of this size shoots: a Giant about twice, a Colossal three and a half times as far. */
+export const reachOf = size => Math.max(1, Math.min(4, 1 + ((size ?? 1) - 1) * 0.5));
+
+/** The numbers a weapon fires with: by the weapon, and a bigger monster reaches farther. */
+export function weaponStats(w, size = 1) {
     const el = ELEMENTS[w.el], how = HOWS[w.how], mod = w.mod ? MODS[w.mod] : {};
     return {
         dmg: how.dmg * (el.dmg ?? 1) * (mod.dmg ?? 1),
         cd: how.cd * (mod.cd ?? 1),
         size: mod.size ?? 1,
-        range: how.range,
+        range: how.range * reachOf(size),
     };
 }
 
@@ -143,16 +149,16 @@ export function weaponStats(w) {
  * its own). `build`: a rider's builder shots leave blocks.
  */
 export function fireWeapon(g, src, aim, { hits = "bad", by = "player", power = 1, build = false, target = null } = {}) {
-    const w = src.weapon, el = ELEMENTS[w.el], st = weaponStats(w), mod = w.mod ? MODS[w.mod] : {};
+    const w = src.weapon, el = ELEMENTS[w.el], st = weaponStats(w, src.size), mod = w.mod ? MODS[w.mod] : {};
     const k = src.size ?? 1, mouth = Math.min(90, Math.max(10, (src.top ?? 30) * 0.7));
-    const base = { el: w.el, look: el.look, hits, by, power, mouth, size: st.size * (0.8 + Math.min(1.2, k * 0.25)), born: g.time, owner: src };
+    const base = { el: w.el, look: el.look, hits, by, power, mouth, size: st.size * (0.8 + Math.min(2.4, k * 0.3)), born: g.time, owner: src };
     if (build && el.builds) base.builds = el.builds;
     if (el.ghost) base.over = true;
     if (el.homing || mod.homing || w.how === "swarm") base.homing = true;
     if (mod.bounce) base.bounce = mod.bounce;
     if (mod.split) base.split = true;
     const n = Math.hypot(aim.x, aim.y) || 1, ax = aim.x / n, ay = aim.y / n;
-    const reach = Math.min(1.2, src.rad + 0.2);
+    const reach = src.rad + 0.2; // from the edge of its body, so a giant's shots are seen leaving it
     const at = (side = 0) => ({ x: src.x + ax * reach - ay * side, y: src.y + ay * reach + ax * side });
     const shots = mod.twin ? [-0.35, 0.35] : [0];
     g.emit("weapon", { x: src.x, y: src.y, el: w.el, how: w.how });
@@ -170,7 +176,7 @@ export function fireWeapon(g, src, aim, { hits = "bad", by = "player", power = 1
             case "swarm": for (let i = -1; i <= 1; i++) bolt(a0 + i * 0.5, 8, st.range / 8, { homing: true }); break;
             case "boomerang": bolt(a0, 11, 1.1, { back: true, spin: true, pierce: new Set() }); break;
             case "ray": ray(g, o, ax, ay, st.range, dmg, base); break;
-            case "bomb": lob(g, o, target ?? { x: o.x + ax * 4.5, y: o.y + ay * 4.5 }, st.range, dmg, base); break;
+            case "bomb": lob(g, o, target ?? { x: o.x + ax * 4.5 * reachOf(k), y: o.y + ay * 4.5 * reachOf(k) }, st.range, dmg, base); break;
             case "rain": rain(g, target ?? { x: o.x + ax * 4, y: o.y + ay * 4 }, dmg, base); break;
             case "wall": wall(g, o, ax, ay, base); break;
         }
@@ -235,7 +241,7 @@ const targetsFor = (g, hits) => hits === "bad" ? g.foes() : g.goodies();
 export function stepMagicShot(g, s, dt) {
     if (s.homing) {
         let best = null, bd = 6;
-        for (const e of targetsFor(g, s.hits)) { const d = dist(e, s); if (d < bd) { bd = d; best = e; } }
+        for (const e of g.around(s.hits, s.x, s.y, bd)) { const d = dist(e, s); if (!e.gone && d < bd) { bd = d; best = e; } }
         if (best) {
             const sp = Math.hypot(s.vx, s.vy) || 1, d = bd || 1, turn = Math.min(1, dt * 5);
             s.vx += ((best.x - s.x) / d * sp - s.vx) * turn; s.vy += ((best.y - s.y) / d * sp - s.vy) * turn;
@@ -267,7 +273,7 @@ export function stepMagicShot(g, s, dt) {
         stop(g, s, ox, oy);
         return;
     }
-    for (const e of targetsFor(g, s.hits)) {
+    for (const e of g.around(s.hits, s.x, s.y, 2.5 + s.size * 0.25)) {
         if (e.gone || e.buried || e.dead || dist(s, e) > e.rad + 0.25 * s.size + 0.05) continue;
         if (s.pierce) { if (s.pierce.has(e)) continue; s.pierce.add(e); landHit(g, e, s); continue; }
         landHit(g, e, s);

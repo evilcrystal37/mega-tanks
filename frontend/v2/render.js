@@ -6,12 +6,23 @@ import { AIR, B, BLOCKS, isMixer } from "./blocks.js";
 import { W, H } from "./world.js";
 import { ELEMENTS } from "./weapons.js";
 import { LEGEND } from "./legends.js";
-import { drawMagic, drawBeam, shotHeight, seatOf, drawRider, drawRideBubble } from "./weaponArt.js";
+import { drawMagic, drawBeam, shotHeight, drawRideBubble } from "./weaponArt.js";
 import { Tilt } from "./tilt.js";
 import { T, RISE, IMG, SNOWY, CRACKS, GLOW, CREATURE_TOP, GROUND_LOOK, canvas, makeGround, drawHero, drawZombie, drawCreature, drawIcon, unitIcon, blockIcon, drawTreasure, treasureIcon, drawMachine, funnelAt, MACHINE_W, MACHINE_H } from "./art.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 /** Creatures that float, swim, or draw their own shadow. */
+/** A zombie's pose picture: its size, and where its feet are on it. */
+export const POSE_SIZE = 64, POSE_X = 32, POSE_Y = 61;
+const shadowPictures = new Map();
+function shadowPicture(r) {
+    if (!shadowPictures.has(r)) {
+        const w = Math.ceil(r + 1) * 2, h = Math.ceil(r * 0.45 + 1) * 2, [cv, c] = canvas(w, h);
+        c.fillStyle = "rgba(15,25,15,.32)"; c.beginPath(); c.ellipse(w / 2, h / 2, r, r * 0.45, 0, 0, 7); c.fill();
+        shadowPictures.set(r, cv);
+    }
+    return shadowPictures.get(r);
+}
 const NO_SHADOW = new Set(["piranha", "orca", "whale", "falsity", "ghost", "eyes", "leviathan", "kraken", "wither", "dragon"]);
 
 /** Fixed random places for flakes, drops and streaks. */
@@ -40,6 +51,9 @@ function slotIcon(e) {
 }
 
 /** Floors that keep their own look under snow. */
+/** Floor blocks whose picture changes all the time. */
+const MOVES = new Uint8Array(256);
+for (const id of [B.WATER, B.PORTAL, B.LAVA, ...Object.keys(IMG.belts)]) MOVES[id] = 1;
 const NO_SNOW = new Set([B.SPIKES, B.WEB, B.ZAP, B.PORTAL, B.CAKE, B.SPRING, B.NOTE, B.SPEED, B.PUSH_UP, B.PUSH_DOWN, B.PUSH_LEFT, B.PUSH_RIGHT, B.ICE]);
 
 export class Renderer {
@@ -57,6 +71,7 @@ export class Renderer {
         this.texts = [];
         this.sucks = [];
         this.flings = []; // blocks the mixer spits out, flying to where they land
+        this.poses = new Map(); // zombie pictures, by pose
         this.gulps = []; // things spiralling into the black hole
         this.holeWaves = []; // rings of light when the black hole throws something out
         this.holeFlash = 0;
@@ -77,7 +92,9 @@ export class Renderer {
     resize() {
         const r = this.el.parentElement.getBoundingClientRect();
         if (!r.width || !r.height) return;
-        const auto = clamp(Math.round(Math.min(r.width / 430, r.height / 270)), 1, 6);
+        // A phone held sideways is short: size the world for its width more, or everything comes out tiny.
+        const tall = document.body.dataset.device === "phone" ? 190 : 270;
+        const auto = clamp(Math.round(Math.min(r.width / 430, r.height / tall)), 1, 6);
         // Quarter steps keep the pixels nearly even at every scale.
         this.scale = clamp(Math.round(auto * this.cfg.zoom / 100 * 4) / 4, 0.5, 12);
         this.frameW = r.width; this.frameH = r.height;
@@ -120,6 +137,13 @@ export class Renderer {
         return x >= 0 && y >= 0 && x < W && y < H ? { x, y } : null;
     }
 
+    /** The point on the mixer under the mouse, in flat-map tiles: its picture in 3D, the map when flat. */
+    mixerAt(clientX, clientY) { return this.cardAt(clientX, clientY, "mixer"); }
+    /** The point on a standing card (by its key) under the mouse in 3D, in flat-map tiles; the map point when flat. */
+    cardAt(clientX, clientY, key) {
+        return (this.in3d && this.v3.pickCard(clientX, clientY, key)) || this.worldAt(clientX, clientY);
+    }
+
     /** The point under a mouse position in tiles, with fractions, or null off the field. */
     worldAt(clientX, clientY) {
         if (this.in3d) return this.v3.pick(clientX, clientY);
@@ -158,10 +182,13 @@ export class Renderer {
         }
     }
 
-    reset() { this.holeWaves = []; this.holeFlash = 0; this.gulps = []; this.flings = []; this.sucks = []; this.bits = []; this.texts = []; this.shake = this.flash = 0; this.bolt = null; this.snap = true; this.look = null; }
+    reset() { this.holeWaves = []; this.holeFlash = 0; this.gulps = []; this.flings = []; this.sucks = []; this.bits = []; this.texts = []; this.shake = this.flash = 0; this.bolt = null; this.snap = true; this.look = null; this.free = null; }
 
     /** Free camera, for building: it starts on the player and then only moves when panned. */
     pan(dx, dy) { if (this.look) { this.look.x += dx * T; this.look.y += dy * T; } }
+    /** In a game: move the camera away from the hero to look around (tiles), until lookHome(). */
+    lookAround(dx, dy) { this.free ??= { x: this.cam.x, y: this.cam.y }; this.free.x += dx * T; this.free.y += dy * T; }
+    lookHome() { this.free = null; }
 
     // ── Particles ─────────────────────────────────────────────────────
 
@@ -191,7 +218,7 @@ export class Renderer {
                 case "beam": this.beams.push({ ...f, t: f.chain ? 0.18 : 0.28, dur: f.chain ? 0.18 : 0.28 }); if (!f.chain) this.shake = Math.max(this.shake, 1.5); break;
                 case "build": this.burst(f.x, f.y, [BLOCKS[f.id]?.color ?? "#fff", "#fff", "#b9a184"], 10, 40, 0.4, 50); break;
                 case "climb": this.burst(f.x, f.y, ["#b9a184", "#fff"], 8, 30, 0.4, 30); break;
-                case "mounted": this.burst(f.x, f.y - 1, ["#ffd23a", "#fff", "#ff7aa8", "#7cff6b"], 26, 70, 0.8, 90); this.texts.push({ x: f.x * T, y: f.y * T - 50, text: "YEE-HAW!", t: 1.4 }); break;
+                case "mounted": this.burst(f.x, f.y - 1, ["#ffd23a", "#fff", "#ff7aa8", "#7cff6b"], 26, 70, 0.8, 90); this.texts.push({ x: f.x * T, y: f.y * T - 50, text: "YOU'RE IN!", t: 1.4 }); break;
                 case "dismount": this.burst(f.x, f.y, ["#b9a184", "#fff"], 10, 40, 0.4, 40); break;
                 case "rider-fall": this.burst(f.x, f.y, ["#b9a184", "#e8413a", "#fff"], 16, 60, 0.6, 60); this.shake = Math.max(this.shake, 3); break;
                 case "boom": if (f.el) { const k = ELEMENTS[f.el]?.col ?? ["#fff"]; this.burst(f.x, f.y, [...k, ...k, "#fff"], f.small ? 22 : 40, f.small ? 80 : 120, 0.6, 70); this.shake = Math.max(this.shake, f.small ? 2 : 5); break; }
@@ -215,8 +242,10 @@ export class Renderer {
                     if (f.to) this.flings.push({ x: f.x, y: f.y, to: f.to, icon: f.kind === "treasure" ? treasureIcon(f.type) : slotIcon(f), t: 0, dur: f.dur ?? 0.6, hole: !!f.hole }); break;
                 case "treasure": this.burst(f.x, f.y - 0.4, ["#fff3b0", "#ffffff", "#9fe8ff", "#ffd23d"], 22, 70, 0.7, 80); this.texts.push({ x: f.x * T, y: f.y * T - 24, text: "Treasure!", t: 1.2 }); break;
                 case "swallow": {
-                    const icon = f.type === "mutant" || f.type === "legend" ? null : f.kind === "block" ? blockIcon(f.type) : f.kind === "pickup" ? pickupIcon(f.type) : slotIcon(f);
-                    this.gulps.push({ icon, hx: f.hx, hy: f.hy, r0: Math.max(0.6, Math.hypot(f.x - f.hx, f.y - f.hy)), a0: Math.atan2(f.y - f.hy, f.x - f.hx), size: Math.min(3, f.size ?? 1), t: 0 });
+                    // Its own picture, as it looked when it went in (a creature drawn whole); a block or pickup as its icon.
+                    const icon = (f.who && this.snapshot(f.who)) || (f.kind === "block" ? blockIcon(f.type) : f.kind === "pickup" ? pickupIcon(f.type) : slotIcon(f));
+                    const big = f.who ? Math.min(2.2, Math.max(1, (f.size ?? 1) * 0.6)) : Math.min(3, f.size ?? 1);
+                    this.gulps.push({ icon, hx: f.hx, hy: f.hy, r0: Math.max(0.8, Math.hypot(f.x - f.hx, f.y - f.hy)), a0: Math.atan2(f.y - f.hy, f.x - f.hx), size: big, t: 0, real: !!f.who });
                     break;
                 }
                 case "crumble": this.burst(f.x, f.y, ["#e9e4d0", "#cfc8b4", "#a8978a", "#ffffff"], 16, 45, 0.6, 35); break;
@@ -234,8 +263,8 @@ export class Renderer {
 
     // ── Frame ─────────────────────────────────────────────────────────
 
-    draw(g, dt, { ghost = null, landing = null, drift = false } = {}) {
-        this.marks = { ghost, landing }; // the 3D view draws them too
+    draw(g, dt, { ghost = null, landing = null, hover = null, drift = false } = {}) {
+        this.marks = { ghost, landing, hover }; // the 3D view draws them too
         const { c, vw, vh } = this;
         if (!vw) return;
         this.t += dt;
@@ -268,11 +297,13 @@ export class Renderer {
         this.flatBlocks(g, x0, x1, y0, y1, t);
         this.warnings(g, t);
         this.blackHole(g, t, dt);
+        this.rideRing(g, t);
+        this.grabRing(t);
         if (landing?.kind === "spot") this.landingMark(landing, t); // on the ground: the creature, and others, stand over it
 
         // Rows from back to front, so near things cover far things.
         const rows = Array.from({ length: H }, () => []), air = [];
-        const add = (e, draw) => { if (Number.isFinite(e.x + e.y)) (e.z > 0.3 ? air : rows[clamp(Math.floor(e.y), 0, H - 1)]).push({ y: e.y, draw: () => this.standing(e.y * T, draw) }); }; // something broken is skipped, never the whole picture
+        const add = (e, draw) => { if (Number.isFinite(e.x + e.y) && e.x * T > this.ox - 160 && e.x * T < this.ox + vw + 160) (e.z > 0.3 ? air : rows[clamp(Math.floor(e.y), 0, H - 1)]).push({ y: e.y, draw: () => this.standing(e.y * T, draw) }); }; // something broken is skipped, never the whole picture
         const p = g.player;
         if (p.riding && p.climb) add({ x: p.riding.x, y: p.riding.y + 0.05, z: p.riding.z }, () => this.climber(g, p, t)); // scrambling up its side
         else if (!p.dead && g.mode !== "build" && !p.riding) add(p, () => this.hero(g, p)); // while building only a placed hero shows; a rider is drawn on its monster
@@ -303,7 +334,14 @@ export class Renderer {
         this.lights(g, t);
         this.sky(g, t, dt);
         if (ghost) this.ghostBlock(g, ghost, t);
-        if (landing?.kind === "cell") this.landingMark(landing, t);
+        if (landing?.kind === "cell") {
+            this.landingMark(landing, t);
+            if (landing.blocked) { // the mouse is over a taken cell: red, it can't go there
+                const b = landing.blocked, X = b.x * T, Y = b.y * T - (b.level > 0 ? (b.level + 1) * (this.face ?? RISE) : 0);
+                this.c.fillStyle = "rgba(255,90,69,.35)"; this.c.fillRect(X, Y, T, T);
+                this.c.strokeStyle = "#ff5a45"; this.c.lineWidth = 2; this.c.strokeRect(X + 1, Y + 1, T - 2, T - 2); this.c.lineWidth = 1;
+            }
+        }
         this.labels(dt);
         this.overlay(g, dt);
     }
@@ -322,6 +360,10 @@ export class Renderer {
             this.look.x = fit(this.look.x, this.fw, W * T);
             this.look.y = fit(this.look.y, this.fh, H * T + RISE);
             tx = this.look.x; ty = this.look.y; this.snap = true;
+        } else if (this.free) { // looking around in a game: inside the map
+            this.free.x = fit(this.free.x, this.fw, W * T);
+            this.free.y = fit(this.free.y, this.fh, H * T + RISE);
+            tx = this.free.x; ty = this.free.y;
         }
         if (drift) { tx = (W / 2 + Math.sin(this.t * 0.07) * 14) * T; ty = (H / 2 + Math.cos(this.t * 0.09) * 8) * T; }
         const k = this.snap ? 1 : Math.min(1, dt * 7);
@@ -338,23 +380,61 @@ export class Renderer {
         this.oy = Math.round(cy + (this.cam.y - cy) * tk - this.fh / 2 - RISE / 2 - this.fy + (Math.random() - 0.5) * s);
     }
 
+    /**
+     * The floor blocks that never move, painted once on a picture of the whole map. Later only the cells that
+     * changed are painted again. What moves (water, lava, belts, portals) is listed, to be drawn every frame.
+     */
+    floorPicture(w) {
+        const f = this.floor ??= { world: null, version: -1, was: new Uint8Array(W * H), moving: [] };
+        if (f.world === w && f.version === w.version) return f;
+        if (!f.cv) { [f.cv, f.c] = canvas(W * T, H * T); }
+        if (f.world !== w) { f.c.clearRect(0, 0, W * T, H * T); f.was.fill(AIR); f.world = w; }
+        f.version = w.version;
+        f.moving.length = 0;
+        const { cells } = w;
+        for (let i = 0; i < cells.length; i++) {
+            const id = cells[i];
+            if (id === f.was[i]) { if (MOVES[id]) f.moving.push(i); continue; }
+            const moves = MOVES[id], flat = id !== AIR && !BLOCKS[id].solid && id !== B.BUSH && !STANDING.has(id);
+            if (moves) f.moving.push(i);
+            f.was[i] = id;
+            const X = i % W * T, Y = Math.floor(i / W) * T;
+            f.c.clearRect(X, Y, T, T);
+            if (flat && !moves) f.c.drawImage(IMG[id], 0, 0, T, T, X, Y, T, T);
+        }
+        return f;
+    }
+
     flatBlocks(g, x0, x1, y0, y1, t) {
         const { c } = this, w = g.world;
+        if (!(g.snow > 0) && !g.frozen) {
+            const f = this.floorPicture(w), X0 = x0 * T, Y0 = y0 * T, wide = (x1 - x0 + 1) * T, high = (y1 - y0 + 1) * T;
+            c.drawImage(f.cv, X0, Y0, wide, high, X0, Y0, wide, high);
+            for (const i of f.moving) { const x = i % W, y = (i - x) / W; if (x >= x0 && x <= x1 && y >= y0 && y <= y1) this.movingFloor(g, x, y, w.cells[i], t); }
+            return;
+        }
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
             const id = w.get(x, y);
             if (id === AIR || BLOCKS[id].solid || id === B.BUSH || STANDING.has(id)) continue;
             const X = x * T, Y = y * T;
-            if (id === B.WATER) {
-                c.drawImage(g.frozen ? IMG[B.ICE] : IMG.water[Math.floor(t * 3 + x * 0.5) % 4], X, Y);
-                if (w.get(x, y - 1) !== B.WATER) { c.fillStyle = "rgba(20,40,30,.35)"; c.fillRect(X, Y, T, 2); }
-            } else if (id === B.PORTAL) c.drawImage(IMG.portal[Math.floor(t * 6 + x) % 4], X, Y);
-            else if (IMG.belts[id]) c.drawImage(IMG.belts[id][Math.floor(t * 8) % 4], X, Y);
-            else if (id === B.LAVA) c.drawImage(IMG.lava[Math.floor(t * 2 + x + y) % 3], X, Y);
-            else {
+            if (!this.movingFloor(g, x, y, id, t)) {
                 c.drawImage(IMG[id], X, Y);
                 if (!NO_SNOW.has(id) && g.snow > 0) { c.globalAlpha = g.snow * (id === B.FLOWERS || id === B.MUSHROOM ? 0.4 : 0.8); c.drawImage(this.ground.snow, X, Y, T, T, X, Y, T, T); c.globalAlpha = 1; }
             }
         }
+    }
+
+    /** A floor block that moves, as it is now. False for one that does not move. */
+    movingFloor(g, x, y, id, t) {
+        const { c } = this, X = x * T, Y = y * T;
+        if (id === B.WATER) {
+            c.drawImage(g.frozen ? IMG[B.ICE] : IMG.water[Math.floor(t * 3 + x * 0.5) % 4], X, Y);
+            if (g.world.get(x, y - 1) !== B.WATER) { c.fillStyle = "rgba(20,40,30,.35)"; c.fillRect(X, Y, T, 2); }
+        } else if (id === B.PORTAL) c.drawImage(IMG.portal[Math.floor(t * 6 + x) % 4], X, Y);
+        else if (IMG.belts[id]) c.drawImage(IMG.belts[id][Math.floor(t * 8) % 4], X, Y);
+        else if (id === B.LAVA) c.drawImage(IMG.lava[Math.floor(t * 2 + x + y) % 3], X, Y);
+        else return false;
+        return true;
     }
 
     /** Draw something that stands on the ground at map row `footY`, kept upright while tilted. */
@@ -440,6 +520,19 @@ export class Renderer {
         drawMachine(c, Math.round(a.x) + sx, Math.round(a.y) + sy, BLOCKS[id].mixer, BLOCKS[id].color, {
             t, mix, alarm, waiting: !!m.sound, open: Math.max(0, m.openT ?? 0) / 0.9, icons: m.slots.map(slotIcon),
         });
+        if (m.hint) { // something carried close: the machine lights up, and bright when letting go puts it in
+            const on = m.hint === "in", p = 0.6 + Math.sin(t * 8) * 0.4, x0 = Math.round(a.x) - 4, y0 = Math.round(a.y) - 4, w = MACHINE_W + 8, h = MACHINE_H + 8;
+            c.fillStyle = `rgba(255,214,40,${on ? 0.18 + p * 0.12 : 0.08})`; c.fillRect(x0, y0, w, h);
+            c.lineWidth = on ? 3 : 2; c.setLineDash(on ? [] : [5, 4]);
+            if (on) { c.strokeStyle = "#3a2a00"; c.strokeRect(x0 - 1.5, y0 - 1.5, w + 3, h + 3); }
+            c.strokeStyle = on ? `rgba(255,214,40,${0.7 + p * 0.3})` : "rgba(255,214,40,.75)"; c.strokeRect(x0 + 1, y0 + 1, w - 2, h - 2);
+            c.setLineDash([]); c.lineWidth = 1;
+            if (on) { // a bouncing arrow: let go here
+                const ax = Math.round(m.x * T), ay = Math.round(y0 - 8 - Math.abs(Math.sin(t * 7)) * 5);
+                c.fillStyle = "#3a2a00"; c.beginPath(); c.moveTo(ax - 8, ay - 7); c.lineTo(ax + 8, ay - 7); c.lineTo(ax, ay + 3); c.closePath(); c.fill();
+                c.fillStyle = "#ffd23d"; c.beginPath(); c.moveTo(ax - 6, ay - 6); c.lineTo(ax + 6, ay - 6); c.lineTo(ax, ay + 1); c.closePath(); c.fill();
+            }
+        }
         if (alarm) { // a red siren spins on top (the goo and lights go red in drawMachine)
             const on = Math.floor(t * 8) % 2, bx = m.x * T, by = a.y - 4, ang = t * 9;
             for (const side of [0, Math.PI]) {
@@ -472,22 +565,25 @@ export class Renderer {
      * the disc, the shockwaves and the flashes come after the creatures, in
      * holeFront(). The halo is exactly as far as it pulls.
      */
-    blackHole(g, t, dt) {
+    blackHole(g, t, dt, part = "all") {
         const h = g.hole?.();
         this.holeAt = h;
         if (!h) { this.gulps = []; this.holeWaves = []; return; }
         const { c } = this, X = h.x * T, Y = h.y * T, R = HOLE_REACH * T, core = T * 0.55;
+        if (part === "body") return this.holeBody(X, Y, R, core, t, dt); // in 3D: standing up on its own card
+
         // Bent light: the ground under the halo, copied, turned and magnified.
         const size = Math.ceil(R * 2 + 6);
         const lens = this.lens ??= document.createElement("canvas");
-        if (lens.width !== size) { lens.width = lens.height = size; }
+        // Roomier than the picture on it: a small canvas is kept off the graphics card, and copying the ground to one stalls every frame.
+        if (lens.width < Math.max(256, size)) lens.width = lens.height = Math.max(256, size);
         const lc = lens.getContext("2d");
         lc.clearRect(0, 0, size, size);
         lc.drawImage(c.canvas, Math.round(X - this.ox - size / 2), Math.round(Y - this.oy - size / 2), size, size, 0, 0, size, size);
         c.save();
         c.beginPath(); c.ellipse(X, Y, R, R * 0.8, 0, 0, 7); c.clip();
         c.translate(X, Y); c.rotate(t * 0.35); c.scale(1.18, 1.18);
-        c.drawImage(lens, -size / 2, -size / 2);
+        c.drawImage(lens, 0, 0, size, size, -size / 2, -size / 2, size, size);
         c.restore();
         const shade = c.createRadialGradient(X, Y, core * 0.8, X, Y, R);
         shade.addColorStop(0, "rgba(10,0,20,.9)"); shade.addColorStop(0.45, "rgba(40,5,70,.45)"); shade.addColorStop(1, "rgba(40,5,70,0)");
@@ -500,23 +596,69 @@ export class Renderer {
             c.fillRect(Math.round(X + Math.cos(a) * r), Math.round(Y + Math.sin(a) * r * 0.8), ph > 0.6 ? 2 : 1, ph > 0.6 ? 2 : 1);
         }
         c.globalAlpha = 1;
+        if (part === "all") this.holeBody(X, Y, R, core, t, dt);
+    }
+
+    /** A creature's picture on its own small canvas (feet at the bottom middle), for the swallow animation. */
+    snapshot(e) {
+        try {
+            const top = Math.min(120, e.top ?? CREATURE_TOP[e.type] ?? 30), w = Math.ceil(Math.max(32, top * 1.3)), h = Math.ceil(top + 12);
+            const [cv, c] = canvas(w, h), copy = { ...e, held: null, gone: false, flash: 0, born: 0, z: 0, vx: 0, vy: 0 };
+            if (e.kind === "zombie") drawZombie(c, w / 2, h - 4, copy); else drawCreature(c, w / 2, h - 4, copy, this.t ?? 0);
+            return cv;
+        } catch { return null; }
+    }
+
+    /** The black hole's far disc, what it swallows, and its core: on the ground when flat, floating up on a card in 3D. */
+    holeBody(X, Y, R, core, t, dt) {
+        const { c } = this;
         this.holeDisc(X, Y, R, core, t, false);
-        // Whatever it swallows: pulled long toward the middle, glowing red, then gone in a flash.
+        // Whatever it swallows: first it struggles and is lifted off its feet, then it whirls in faster and faster,
+        // stretched long toward the middle and glowing hot, leaving ghostly copies behind; gone in a flash and a ring of light.
+        const DUR = 1.5;
+        const where = k => k < 0.15 ? 0 : ((k - 0.15) / 0.85) ** 1.7; // along the spiral: it hangs on, then speeds up
         for (const q of this.gulps) {
             q.t += dt;
-            const k = Math.min(1, q.t / 0.85), r = (q.r0 * T) * (1 - k) ** 1.2 + core * 0.3 * (1 - k), a = q.a0 + k * 9;
-            const x = X + Math.cos(a) * r, y = Y + Math.sin(a) * r * 0.8, s = 16 * q.size * (1 - k * 0.85);
-            if (k > 0.35) { c.globalAlpha = (k - 0.35) * 1.2; c.fillStyle = "#ff3b1f"; c.beginPath(); c.arc(x, y, s * 0.7, 0, 7); c.fill(); }
-            c.save(); c.translate(x, y); c.rotate(Math.atan2(Y - y, X - x)); c.scale(1 + k * 2.6, Math.max(0.15, 1 - k * 0.8));
-            c.globalAlpha = 1 - k * 0.4;
-            if (q.icon) c.drawImage(q.icon, -s / 2, -s / 2, s, s); else { c.fillStyle = "#6a1f8c"; c.fillRect(-s / 2, -s / 2, s, s); }
+            const k = Math.min(1, q.t / DUR);
+            const at = kk => {
+                const e = where(kk), rr = q.r0 * T * (1 - e) ** 1.3 + core * 0.2 * (1 - e), a = q.a0 + e * 12;
+                return { x: X + Math.cos(a) * rr + (kk < 0.15 ? Math.sin(q.t * 60) * 1.5 : 0), y: Y + Math.sin(a) * rr * 0.8 - Math.sin(Math.min(1, kk / 0.15) * Math.PI / 2) * 6 * (1 - e), e };
+            };
+            const p = at(k), e = p.e, s = 16 * q.size * (1 - e * 0.88), ang = Math.atan2(Y - p.y, X - p.x);
+            // the dust it drags in with it
+            if (k > 0.15 && k < 0.95 && Math.random() < 0.7) this.bits.push({ x: p.x, y: p.y, z: 0, vx: (X - p.x) * 2.2, vy: (Y - p.y) * 2.2, vz: 0, t: 0.35, c: Math.random() < 0.5 ? "#e3b1ff" : "#ffd27a", s: 1 });
+            // ghostly copies behind it, in purple
+            for (let i = 3; i >= 1; i--) {
+                const g2 = at(Math.max(0, k - i * 0.035));
+                if (g2.e <= 0) continue;
+                c.save(); c.globalAlpha = 0.18 * (4 - i) * (1 - e * 0.5); c.translate(g2.x, g2.y); c.rotate(ang); c.scale(1 + g2.e * 3, Math.max(0.12, 1 - g2.e * 0.85));
+                const gs = 16 * q.size * (1 - g2.e * 0.88);
+                c.fillStyle = "#b46cff"; c.beginPath(); c.ellipse(0, -gs * 0.3, gs * 0.45, gs * 0.45, 0, 0, 7); c.fill();
+                c.restore();
+            }
+            // hot glow round it as it nears the middle
+            if (e > 0.25) {
+                const gl = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, s * 1.1);
+                gl.addColorStop(0, `rgba(255,${Math.round(220 - e * 160)},120,${Math.min(0.9, e)})`); gl.addColorStop(1, "rgba(255,60,20,0)");
+                c.fillStyle = gl; c.beginPath(); c.arc(p.x, p.y, s * 1.1, 0, 7); c.fill();
+            }
+            c.save(); c.translate(p.x, p.y); c.rotate(e > 0 ? ang : Math.sin(q.t * 30) * 0.15); c.scale(1 + e * 3, Math.max(0.12, 1 - e * 0.85));
+            c.globalAlpha = 1 - e * 0.3;
+            const ih = q.icon ? s * q.icon.height / Math.max(q.icon.width, q.icon.height) : s, iw = q.icon ? s * q.icon.width / Math.max(q.icon.width, q.icon.height) : s;
+            if (q.icon) c.drawImage(q.icon, -iw / 2, q.real && !e ? -ih : -ih / 2, iw, ih); else { c.fillStyle = "#6a1f8c"; c.fillRect(-s / 2, -s / 2, s, s); }
             c.restore();
-            if (k >= 1 && !q.done) { q.done = true; this.holeFlash = Math.max(this.holeFlash ?? 0, 0.6); }
+            if (k >= 1 && !q.done) { // gulp: the core swells, a flash, a ring of light, sparks
+                q.done = true;
+                this.holeFlash = 1; this.holeGulp = 1; this.holeWaves.push({ t: 0 });
+                this.shake = Math.max(this.shake, 2.5);
+                this.burst(q.hx, q.hy, ["#ffffff", "#ffd27a", "#e3b1ff", "#a15cf0"], 18, 90, 0.5, 40);
+            }
         }
         c.globalAlpha = 1;
-        this.gulps = this.gulps.filter(q => q.t < 0.85);
+        this.gulps = this.gulps.filter(q => q.t < DUR);
+        this.holeGulp = Math.max(0, (this.holeGulp ?? 0) - dt * 2.5);
         // The core: black, with a bright ring and the disc's light bent over the top.
-        const pulse = 1 + Math.sin(t * 4) * 0.05;
+        const pulse = 1 + Math.sin(t * 4) * 0.05 + (this.holeGulp ?? 0) * 0.45; // it swells with each gulp
         const glow = c.createRadialGradient(X, Y, core, X, Y, core * 2.4);
         glow.addColorStop(0, "rgba(255,200,120,.7)"); glow.addColorStop(0.4, "rgba(255,120,60,.25)"); glow.addColorStop(1, "rgba(150,60,255,0)");
         c.fillStyle = glow; c.beginPath(); c.arc(X, Y, core * 2.4 * pulse, 0, 7); c.fill();
@@ -626,6 +768,13 @@ export class Renderer {
     }
 
     shadow(e, r) {
+        if (this.noShadow) return; // drawn on a card: its shadow lies on the ground already
+        if (this.layShadow) { this.layShadow(e.x, e.y, r / (1 + Math.max(0, e.z || 0) * 0.4)); return; } // the 3D view draws them all at once
+        if (!(e.z > 0)) { // on the ground, nearly always: a ready-made picture is much quicker than a path
+            const s = shadowPicture(r);
+            (this.shadowCtx ?? this.c).drawImage(s, Math.round(e.x * T) - s.width / 2, Math.round(e.y * T) - s.height / 2);
+            return;
+        }
         const k = 1 / (1 + e.z * 0.4), c = this.shadowCtx ?? this.c; // in 3D, shadows go on the ground, not on the card
         c.fillStyle = "rgba(15,25,15,.32)";
         c.beginPath(); c.ellipse(Math.round(e.x * T), Math.round(e.y * T), r * k, r * 0.45 * k, 0, 0, 7); c.fill();
@@ -636,23 +785,25 @@ export class Renderer {
      * blocks, warnings, the black hole), then let `standing` draw everything
      * that stands (its shadows land here), then shots, magic and sparks.
      */
-    paintGround(g, dt, t, ctx, standing) {
+    paintGround(g, dt, t, ctx, standing, gx = 0, gy = 0, gw = W, gh = H) {
         const keep = [this.c, this.ox, this.oy, this.vw, this.vh];
-        this.c = ctx; this.ox = 0; this.oy = 0; this.vw = W * T; this.vh = H * T;
+        this.c = ctx; this.ox = gx * T; this.oy = gy * T; this.vw = gw * T; this.vh = gh * T;
+        const { ox, oy, vw, vh } = this;
         try {
-            ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+            ctx.setTransform(1, 0, 0, 1, -ox, -oy); ctx.globalAlpha = 1; // map pixels; the canvas holds the window (gx, gy, gw, gh)
             this.ground = this.groundFor(g.world.ground);
-            ctx.drawImage(this.ground.grass, 0, 0);
-            if (g.snow > 0) { ctx.globalAlpha = g.snow * 0.92; ctx.drawImage(this.ground.snow, 0, 0); ctx.globalAlpha = 1; }
-            this.flatBlocks(g, 0, W - 1, 0, H - 1, t);
+            ctx.drawImage(this.ground.grass, ox, oy, vw, vh, ox, oy, vw, vh);
+            if (g.snow > 0) { ctx.globalAlpha = g.snow * 0.92; ctx.drawImage(this.ground.snow, ox, oy, vw, vh, ox, oy, vw, vh); ctx.globalAlpha = 1; }
+            this.flatBlocks(g, gx, gx + gw - 1, gy, gy + gh - 1, t);
             this.warnings(g, t);
-            this.blackHole(g, t, dt);
+            this.blackHole(g, t, dt, "floor"); // the bent light and dust on the floor; the hole itself stands up (view3d)
+            this.rideRing(g, t);
+            this.grabRing(t);
             for (const e of g.creatures) if (e.buried) drawCreature(ctx, Math.round(e.x * T), Math.round(e.y * T), e, t);
             this.shadowCtx = ctx;
             standing();
             this.shadowCtx = null;
             this.c = ctx;
-            this.holeFront(t, dt);
             this.shots(g, t);
             this.magic(g, t, dt);
             this.sucked(dt);
@@ -672,7 +823,15 @@ export class Renderer {
         return Math.min(0.92, Math.max(night * 0.74 * this.cfg.nightDark / 100, gloom));
     }
 
+    /** How much of the health bar is left, in pixels of 14; 0 when no bar shows. */
+    barLeft(e) { return this.cfg.bars && e.hp < e.maxHp ? Math.max(1, Math.min(14, Math.round(14 * e.hp / e.maxHp))) : 0; }
+    /** Which mark a creature has over it: 1 hunts you, 2 hunts the bad guys, 0 none. */
+    markOf(g, e) { return !this.cfg.marks || e.type === "hero" || e.team === "wild" || !(e.target || g.mode === "build") ? 0 : e.team === "bad" ? 1 : 2; }
+    /** How high a creature's picture reaches, for what goes over it. */
+    topOf(e) { return e.type === "verity" && e.orb !== false ? 30 : e.type === "mutant" || e.type === "legend" ? e.top ?? 40 : CREATURE_TOP[e.type]; } // the orb is small
+
     bar(e, top) {
+        if (this.noMarks) return; // the 3D view shows bars and marks on cards of their own
         if (!this.cfg.bars || e.hp >= e.maxHp) return;
         const { c } = this, x = Math.round(e.x * T) - 7, y = Math.round((e.y - e.z) * T) - top;
         c.fillStyle = "#1c1512"; c.fillRect(x - 1, y - 1, 16, 4);
@@ -691,26 +850,54 @@ export class Renderer {
     }
 
     zombie(z) {
-        const { c } = this, x = Math.round(z.x * T), y = Math.round((z.y - z.z) * T) - (z.lunge > 0 ? 1 : 0);
-        z.lunge = Math.max(0, (z.lunge ?? 0) - 0.016);
+        this.tireArm(z);
         this.shadow(z, z.type === "brute" ? 9 : 6);
-        drawZombie(c, x, y, z);
-        if (z.burning) for (let i = 0; i < 4; i++) { c.fillStyle = i % 2 ? "#ffc247" : "#ff7a2a"; c.fillRect(x - 5 + Math.random() * 9, y - 6 - Math.random() * 18, 2, 3); }
-        if (z.web > 0) c.drawImage(IMG[B.WEB], x - 8, y - 16);
-        this.status(z, 24);
-        this.bar(z, z.type === "brute" ? 37 : 28);
+        const p = this.pose(z);
+        this.c.drawImage(p, Math.round(z.x * T) - POSE_X, Math.round((z.y - z.z) * T) - POSE_Y);
     }
+
+    /** The arm a zombie struck with comes down again. */
+    tireArm(z) { z.lunge = Math.max(0, (z.lunge ?? 0) - 0.016); }
+
+    /**
+     * The picture of a zombie as it is now, feet at (POSE_X, POSE_Y). Zombies only have so many poses, so
+     * a whole horde shares a few dozen pictures, each painted once.
+     */
+    pose(z) {
+        const brute = z.type === "brute", moving = Math.hypot(z.vx, z.vy) > 0.2;
+        const legs = moving ? Math.round(Math.sin(z.walk * (brute ? 0.7 : 1) * 5) * 2) : 9;
+        const hurt = this.noMarks ? 0 : this.barLeft(z);
+        const sick = (z.burning ? 1 : 0) + (z.burn > 0 ? 2 : 0) + (z.poison > 0 ? 4 : 0) + (z.chill > 0 ? 8 : 0), flicker = sick ? Math.floor(this.t * 15) % 4 : 0;
+        const key = `${z.type}${z.dir}${legs},${z.flash > 0 ? 1 : 0}${z.lunge > 0 ? 1 : 0}${z.web > 0 ? 1 : 0}${hurt},${sick},${flicker}`;
+        let cv = this.poses.get(key);
+        if (cv) return cv;
+        if (this.poses.size > 900) for (const k of [...this.poses.keys()].slice(0, 300)) this.poses.delete(k); // the oldest go
+        const [made, c] = canvas(POSE_SIZE, POSE_SIZE), x = POSE_X, y = POSE_Y - (z.lunge > 0 ? 1 : 0);
+        const keep = this.c, still = { ...z, x: x / T, y: POSE_Y / T, z: 0 };
+        this.c = c;
+        try {
+            drawZombie(c, x, y, z);
+            if (z.burning) for (let i = 0; i < 4; i++) { c.fillStyle = i % 2 ? "#ffc247" : "#ff7a2a"; c.fillRect(x - 5 + Math.random() * 9, y - 6 - Math.random() * 18, 2, 3); }
+            if (z.web > 0) c.drawImage(IMG[B.WEB], x - 8, y - 16);
+            this.status(still, 24);
+            this.bar(still, brute ? 37 : 28);
+        } finally { this.c = keep; }
+        this.poses.set(key, made);
+        return made;
+    }
+
+    creatureShadow(e) { if (!NO_SHADOW.has(e.type)) this.shadow(e, e.rad > 0.45 ? 14 : 8); }
 
     creature(g, e, t) {
         const { c } = this;
-        if (!NO_SHADOW.has(e.type)) this.shadow(e, e.rad > 0.45 ? 14 : 8);
+        this.creatureShadow(e);
         const x = Math.round(e.x * T), y = Math.round((e.y - e.z) * T), sq = e.hop > 0 ? Math.sin(e.hop / 0.35 * Math.PI) * 0.14 : 0;
         if (sq) { c.save(); c.translate(x, y); c.scale(1 + sq, 1 - sq); c.translate(-x, -y); } // a happy squash as the rider lands
         drawCreature(c, x, y, e, t);
         if (sq) c.restore();
         if (g.player.riding === e && !g.player.climb) this.ridden(g, g.player, e, t);
         this.status(e, Math.min(60, e.top ?? CREATURE_TOP[e.type] ?? 24));
-        const top = e.type === "verity" && e.orb !== false ? 30 : e.type === "mutant" || e.type === "legend" ? e.top ?? 40 : CREATURE_TOP[e.type]; // the orb is small
+        const top = this.topOf(e);
         this.bar(e, top + 4);
         this.badge(g, e, top + 8);
     }
@@ -727,28 +914,32 @@ export class Renderer {
         }
     }
 
-    /** The hero in the saddle on top of its monster. */
+    /** The hero is inside the monster, steering it: just a bouncing yellow arrow over it, "this one is you". */
     ridden(g, p, e, t) {
-        const seat = seatOf(e, LEGEND[e.legend]?.body), moving = Math.hypot(e.vx, e.vy) > 0.3;
-        const bob = moving ? Math.round(Math.abs(Math.sin((e.walk ?? 0) * 6)) * 2) : 0;
-        drawRider(this.c, p, Math.round(e.x * T) + seat.dx, Math.round((e.y - e.z) * T) - seat.h + bob, t, moving, e.firing > 0);
+        const { c } = this, x = Math.round(e.x * T), top = Math.min(90, e.top ?? CREATURE_TOP[e.type] ?? 30);
+        const y = Math.round((e.y - e.z) * T - top - 16 - Math.abs(Math.sin(t * 5)) * 4);
+        c.fillStyle = "#3a2a00"; c.beginPath(); c.moveTo(x - 7, y - 6); c.lineTo(x + 7, y - 6); c.lineTo(x, y + 3); c.closePath(); c.fill();
+        c.fillStyle = "#ffd23d"; c.beginPath(); c.moveTo(x - 5, y - 5); c.lineTo(x + 5, y - 5); c.lineTo(x, y + 1); c.closePath(); c.fill();
     }
 
-    /** Climbing on: a jump at its side, a scramble up, a hop into the saddle. */
+    /** Getting in: the hero leaps at the monster, shrinking and spinning, and vanishes into it in a sparkle. */
     climber(g, p, t) {
-        const e = p.riding, cl = p.climb, u = Math.min(1, cl.t / cl.dur), seat = seatOf(e, LEGEND[e.legend]?.body);
-        const ex = e.x * T, ey = (e.y - e.z) * T, side = ex + cl.side * (e.rad * T * 0.9 + 4), sx = ex + seat.dx, sh = seat.h;
-        let x, h;
-        if (u < 0.35) { const v = u / 0.35; x = cl.fx * T + (side - cl.fx * T) * v; h = sh * 0.4 * v + Math.sin(v * Math.PI) * 12; }
-        else if (u < 0.8) { const v = (u - 0.35) / 0.45; x = side + Math.sin(v * 18) * 1; h = sh * (0.4 + 0.6 * v) - Math.abs(Math.sin(v * Math.PI * 3)) * 3; } // hand over hand
-        else { const v = (u - 0.8) / 0.2; x = side + (sx - side) * v; h = sh + Math.sin(v * Math.PI) * 10; }
-        drawHero(this.c, Math.round(x), Math.round(ey - h + 7 * Math.min(1, Math.max(0, (u - 0.8) / 0.2))), p);
+        const e = p.riding, cl = p.climb, u = Math.min(1, cl.t / cl.dur), c = this.c;
+        const ex = e.x * T, ey = (e.y - e.z) * T - Math.min(40, (e.top ?? 30) * 0.45);
+        const x = cl.fx * T + (ex - cl.fx * T) * u, y = cl.fy * T + (ey - cl.fy * T) * u - Math.sin(u * Math.PI) * 18, s = 1 - u * 0.9;
+        c.save(); c.globalAlpha = 1 - u * 0.6; c.translate(x, y); c.rotate(u * 7); c.scale(s, s);
+        drawHero(c, 0, 0, p);
+        c.restore();
     }
 
     /** Red "!" = a bad guy. Green arrow = a good guy that hunts the bad ones. */
     badge(g, e, top) {
-        if (!this.cfg.marks || e.type === "hero" || e.team === "wild" || !(e.target || g.mode === "build")) return;
-        const { c } = this, x = Math.round(e.x * T), y = Math.round((e.y - e.z) * T) - top - 8, you = e.team === "bad";
+        if (this.noMarks || !this.markOf(g, e)) return;
+        this.markPicture(this.c, Math.round(e.x * T) - 4, Math.round((e.y - e.z) * T) - top - 9, e.team === "bad");
+    }
+    /** The mark itself, 9 × 10 pixels, its top left at (x, y). */
+    markPicture(c, x, y, you) {
+        x += 4; y += 1;
         c.fillStyle = "#1c1512"; c.fillRect(x - 4, y - 1, 9, 10);
         if (you) { c.fillStyle = "#ff5a45"; c.fillRect(x - 1, y + 1, 3, 4); c.fillRect(x - 1, y + 6, 3, 2); } else { c.fillStyle = "#8fdc6a"; c.fillRect(x - 1, y + 1, 3, 3); c.fillRect(x - 3, y + 4, 7, 1); c.fillRect(x - 2, y + 5, 5, 1); c.fillRect(x - 1, y + 6, 3, 1); c.fillRect(x, y + 7, 1, 1); }
     }
@@ -802,6 +993,30 @@ export class Renderer {
     }
 
     /** "Ride!" over your monster when the hero is close. */
+    /** What the hand is over and can pick up: a white ring round its feet. */
+    grabRing(t) {
+        const e = this.marks?.hover;
+        if (!e) return;
+        const { c } = this, X = e.x * T, Y = e.y * T, r = ((e.rad ?? 0.4) + 0.35) * T * (1 + Math.sin(t * 8) * 0.05);
+        c.save();
+        c.fillStyle = "rgba(255,255,255,.25)"; c.beginPath(); c.ellipse(X, Y, r, r * 0.55, 0, 0, 7); c.fill();
+        c.lineWidth = 4; c.strokeStyle = "rgba(20,20,30,.7)"; c.stroke();
+        c.lineWidth = 2; c.strokeStyle = "#ffffff"; c.stroke();
+        c.restore();
+    }
+
+    /** A monster close enough to ride: a bright ring round its feet, on the ground. */
+    rideRing(g, t) {
+        const e = g.mode === "play" && !g.player.riding && g.rideTarget?.();
+        if (!e) return;
+        const { c } = this, X = e.x * T, Y = e.y * T, r = ((e.rad ?? 0.4) + 0.45) * T * (1 + Math.sin(t * 6) * 0.06);
+        c.save();
+        c.fillStyle = "rgba(255,214,40,.22)"; c.beginPath(); c.ellipse(X, Y, r, r * 0.55, 0, 0, 7); c.fill();
+        c.lineWidth = 4; c.strokeStyle = "#3a2a00"; c.stroke();
+        c.lineWidth = 2; c.strokeStyle = "#ffd23d"; c.stroke();
+        c.restore();
+    }
+
     rideHint(g, t) {
         this.rideBox = null;
         if (g.mode !== "play" || g.player.riding) return;
@@ -978,12 +1193,26 @@ export class Renderer {
     }
 }
 
+let mapPicture = null;
 /** Small map for the panel. */
 export function drawMinimap(el, g) {
+    if (!el.offsetParent) return; // hidden
     const c = el.getContext("2d"), k = el.width / W;
     c.fillStyle = g.snow > 0.4 ? "#dbe6ec" : (GROUND_LOOK[g.world.ground] ?? GROUND_LOOK.grass).tones[0];
     c.fillRect(0, 0, el.width, el.height);
-    g.world.cells.forEach((id, i) => { if (id) { c.fillStyle = BLOCKS[id].color; c.fillRect(i % W * k, Math.floor(i / W) * k, k, k); } });
+    if (mapPicture?.world !== g.world || mapPicture.k !== k) { const [cv, m] = canvas(el.width, el.height); mapPicture = { world: g.world, version: -1, k, cv, m, was: new Uint8Array(W * H).fill(AIR) }; }
+    if (mapPicture.version !== g.world.version) { // only the blocks that changed are painted again
+        const { m, was } = mapPicture;
+        g.world.cells.forEach((id, i) => {
+            if (id === was[i]) return;
+            was[i] = id;
+            const x = i % W * k, y = Math.floor(i / W) * k;
+            m.clearRect(x, y, k, k);
+            if (id) { m.fillStyle = BLOCKS[id].color; m.fillRect(x, y, k, k); }
+        });
+        mapPicture.version = g.world.version;
+    }
+    c.drawImage(mapPicture.cv, 0, 0);
     const dot = (e, color, s) => { c.fillStyle = "#1c1512"; c.fillRect(e.x * k - s / 2 - 1, e.y * k - s / 2 - 1, s + 2, s + 2); c.fillStyle = color; c.fillRect(e.x * k - s / 2, e.y * k - s / 2, s, s); };
     // Bad guys red, good guys blue, so the last ones are easy to find.
     for (const z of g.zombies) dot(z, "#ff4a3d", 3);

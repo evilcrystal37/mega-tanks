@@ -3,12 +3,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { AIR, B, BLOCKS, PALETTE, GROUPS } from "../../frontend/v2/blocks.js";
 import { World, W, H, generateWorld, pathField, serialize, deserialize, worldFromV1, makeRng } from "../../frontend/v2/world.js";
-import { Game, ZOMBIES, dist, mutantStats, mutantName, HOLE_REACH, MOODS, PLANS, TALL_HEADS, TALL_BUILDS, TALL_LEGS, TALL_TONES } from "../../frontend/v2/engine.js";
+import { Game, ZOMBIES, dist, mutantStats, mutantName, HOLE_REACH, MOODS, PLANS, FORMS, TALL_HEADS, TALL_BUILDS, TALL_LEGS, TALL_TONES } from "../../frontend/v2/engine.js";
 import { SOUNDS, makeCoins, clipPath, randomSound } from "../../frontend/v2/phonics.js";
 import { TREASURE, TREASURES } from "../../frontend/v2/treasures.js";
 import { LEGENDS, legendFor } from "../../frontend/v2/legends.js";
 import { CREATURE_GENES } from "../../frontend/v2/genes.js";
-import { allWeapons, makeWeapon, weaponName, landHit, ELEMENTS, HOWS } from "../../frontend/v2/weapons.js";
+import { allWeapons, makeWeapon, weaponName, weaponStats, landHit, ELEMENTS, HOWS } from "../../frontend/v2/weapons.js";
 import { existsSync, readFileSync } from "node:fs";
 import { UNITS, UNIT } from "../../frontend/v2/units.js";
 import { spawnCreature, CREATURES } from "../../frontend/v2/creatures.js";
@@ -70,13 +70,19 @@ test("V1 maps import with matching blocks", () => {
     assert.deepEqual([1, 2, 3, 4, 5, 6].map(x => w.get(x, 1)), [B.BRICK, B.OBSIDIAN, B.WATER, B.TNT, B.PLANKS, B.ICE]);
     assert.equal(w.cells.filter(c => c === B.TURRET).length, 1);
     assert.equal(w.get(9, 9), AIR, "the old beacon is gone");
+    const small = Array.from({ length: 42 }, () => Array(64).fill(0));
+    small[0][0] = 1;
+    assert.equal(worldFromV1(small).get((W - 64) >> 1, (H - 42) >> 1), B.BRICK, "a V1-sized map sits in the middle of the bigger world");
 });
 
 test("path field reaches every cell and prefers walking around walls", () => {
     const w = new World();
     for (let y = 0; y < H - 1; y++) w.set(30, y, B.OBSIDIAN);
-    const f = pathField(w, 40, 5);
+    const f = pathField(w, 40, 5, undefined, true, Infinity);
     assert.ok(f.every(Number.isFinite));
+    const near = pathField(w, 40, 5);
+    assert.equal(near[5 * W + 45], f[5 * W + 45], "close by, the capped search is the same");
+    assert.equal(near[(H - 1) * W + (W - 1)], Infinity, "far off on the big map it is not searched");
     assert.ok(f[5 * W + 20] > 45, "goes around or pays to break through");
 });
 
@@ -84,7 +90,7 @@ test("path field finishes on huge TNT fields and crowded worlds", () => {
     for (const fill of [(x) => x < 32 ? B.TNT : AIR, (x, y) => [B.TNT, AIR, B.SAND, B.BRICK, B.WATER][(x * 7 + y * 3) % 5], () => B.TNT]) {
         const w = new World();
         for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) w.set(x, y, fill(x, y));
-        for (const [x, y] of [[0, 0], [32, 21], [63, 41]]) assert.ok(pathField(w, x, y).every(Number.isFinite));
+        for (const [x, y] of [[0, 0], [W >> 1, H >> 1], [W - 1, H - 1]]) assert.ok(pathField(w, x, y, undefined, true, Infinity).every(Number.isFinite));
     }
 });
 
@@ -811,7 +817,10 @@ test("a new random world has every block, a hero, and good and bad guys of every
     assert.ok(sorts.size > 40, `only ${sorts.size} sorts in 12 worlds`);
     const g = new Game(generateWorld(1), { seed: 1, settings: KID() });
     run(g, 400, () => { g.fx.length = 0; });
-    assert.ok(g.cleared && g.state === "playing", "the hero and friends beat the bad guys, and the game goes on");
+    // The big map has bad guys far out to find; the ones round home are beaten, and the game goes on.
+    const home = { x: W / 2, y: H / 2 }, near = g.creatures.filter(e => !e.gone && !e.dead && e.team === "bad" && Math.hypot(e.x - home.x, e.y - home.y) < 20);
+    assert.ok(near.length <= 1, `the bad guys round home are beaten (left: ${near.map(e => e.type)})`); // a sea monster may still be in its pond
+    assert.equal(g.state, "playing");
 });
 
 test("there is no limit on how many fighters are placed", () => {
@@ -1354,16 +1363,26 @@ test("mixed monsters: whole creatures with a mood and a body; what goes in shape
     const sizes = all.map(m => m.size);
     assert.ok(Math.min(...sizes) < 0.5 && Math.max(...sizes) > 8, "tiny and 10x both happen");
     assert.ok(all.some(m => m.name.startsWith("Tiny ")) && all.some(m => m.name.startsWith("Colossal ")) && all.some(m => m.name.startsWith("Giant ")));
-    for (const mood of MOODS) assert.ok(all.some(m => m.look.mood === mood), `some are ${mood}`);
-    for (const plan of PLANS) assert.ok(all.some(m => m.look.plan === plan), `some have the ${plan} body`);
+    const crowd = Array.from({ length: 3000 }, () => mutantStats([pool[Math.floor(rng() * pool.length)], pool[Math.floor(rng() * pool.length)]], rng).look); // the rare ones need many tries
+    for (const mood of MOODS) assert.ok(crowd.some(l => l.mood === mood), `some are ${mood}`);
+    for (const plan of PLANS) assert.ok(crowd.some(l => l.plan === plan), `some have the ${plan} body`);
     const tall = all.filter(m => m.look.mood === "tall"), kinds = new Set(tall.map(m => [m.look.head, m.look.tall.build, m.look.tall.legs, m.look.tall.tone].join()));
     assert.ok(kinds.size > tall.length * 0.9, `tall ones hardly ever look alike (${kinds.size} looks among ${tall.length})`);
     for (const key of ["build", "legs", "tone"]) assert.ok(new Set(tall.map(m => m.look.tall[key])).size >= 4, `tall ones differ in ${key}`);
     const friends = all.filter((_, i) => i % 2 === 0), evil = all.filter((_, i) => i % 2 === 1), share = (list, mood) => list.filter(m => m.look.mood === mood).length / list.length;
-    assert.ok(share(friends, "cute") > 0.4, "friends are mostly cute");
-    assert.ok(share(evil, "cute") < 0.15 && share(evil, "scary") + share(evil, "creepy") + share(evil, "tall") > 0.85, "evil ones are scary, creepy or tall");
+    // Many kinds, and no kind crowds out the others.
+    for (const list of [friends, evil]) for (const mood of MOODS) assert.ok(share(list, mood) < 0.3, `not too many ${mood}: ${share(list, mood)}`);
+    const sweet = list => ["cute", "shiny", "candy", "silly"].reduce((a, m) => a + share(list, m), 0), nasty = list => ["scary", "creepy", "spooky", "weird", "tall"].reduce((a, m) => a + share(list, m), 0);
+    assert.ok(sweet(friends) > 0.3 && sweet(evil) < 0.2, `friends are often sweet, evil ones seldom: ${sweet(friends)}, ${sweet(evil)}`);
+    assert.ok(nasty(evil) > 0.5 && nasty(evil) > nasty(friends) * 1.3, `evil ones are mostly nasty: ${nasty(evil)}, ${nasty(friends)}`);
+    // Some are built as a horror form: things on spider legs, skulls on snake necks, beasts on stilts, worms all mouth…
+    for (const form of FORMS) assert.ok(crowd.some(l => l.form === form), `some are built as ${form}`);
+    const formed = all.filter(m => m.look.form).length / all.length;
+    assert.ok(formed > 0.03 && formed < 0.25, `but only now and then: ${formed}`);
+    assert.ok(all.every(m => m.look.mood !== "tall" || !m.look.form), "the tall ones keep their own build");
+    assert.ok(new Set(all.filter(m => m.look.build).map(m => [m.look.build.wide, m.look.build.head].map(v => Math.round(v * 10)).join())).size > 20, "chubby, skinny, big-headed: each has its own build");
     for (const m of all) {
-        assert.ok(MOODS.includes(m.look.mood) && PLANS.includes(m.look.plan));
+        assert.ok(MOODS.includes(m.look.mood) && PLANS.includes(m.look.plan) && (m.look.form === null || FORMS.includes(m.look.form)));
         assert.equal(m.look.plan === "stalker", m.look.mood === "tall", "the tall ones, and only they, are tall and thin");
         if (m.look.mood === "tall") assert.ok(m.size >= 0.62 && m.size <= 2.5 && TALL_HEADS.includes(m.look.head), "tall for its width, half the old height; an object for a head");
         if (m.look.mood === "tall") assert.ok(TALL_BUILDS.includes(m.look.tall.build) && TALL_LEGS.includes(m.look.tall.legs) && TALL_TONES.includes(m.look.tall.tone), "each tall one has a build");
@@ -1371,7 +1390,7 @@ test("mixed monsters: whole creatures with a mood and a body; what goes in shape
         assert.ok(m.hp >= 5 && m.hp <= 4000 && m.rad >= 0.2 && m.rad <= 1.6);
         assert.equal(m.flies, ["winged", "floater"].includes(m.look.plan) || m.look.wings);
     }
-    const looks = new Set(all.map(m => JSON.stringify([m.look.mood, m.look.plan, m.look.eyes, m.look.mouth, m.look.horns, m.look.ears, m.look.head, m.look.spikes, m.look.tail, m.look.heads])));
+    const looks = new Set(all.map(m => JSON.stringify([m.look.mood, m.look.plan, m.look.form, m.look.eyes, m.look.mouth, m.look.horns, m.look.ears, m.look.head, m.look.spikes, m.look.tail, m.look.heads])));
     assert.ok(looks.size > 120, `most look different: ${looks.size}`);
     const tiny = all.find(m => m.size < 0.6), huge = all.find(m => m.size > 8);
     assert.ok(tiny.mSpeed > huge.mSpeed && huge.hp > tiny.hp && huge.dmg > tiny.dmg && huge.giant && !tiny.giant);
@@ -1390,6 +1409,9 @@ test("mixed monsters: whole creatures with a mood and a body; what goes in shape
     assert.ok(cowy.every(l => ["many", "mandibles", "fuzz", "abdomen"].some(v => Object.values(l.traits).includes(v)) || l.plan === "crawler"), "and so does the spider");
     const fridgy = plans([{ kind: "block", type: B.FRIDGE }, { kind: "creature", type: "dog" }]);
     assert.ok(count(fridgy, l => l.plan === "box" && l.box === "fridge") > 120, "a fridge mostly comes out a fridge on legs");
+    // And it leans to a kind: gold makes shiny ones, water slimy ones.
+    const golden = plans([{ kind: "block", type: B.GOLD }, { kind: "creature", type: "horse" }]);
+    assert.ok(count(golden, l => l.mood === "shiny") > 2 * count(plain, l => l.mood === "shiny"), "gold makes a shiny one likely");
 });
 
 test("the hand grabs tall monsters by the head, and in a game moves any block, the mixer too", () => {
@@ -1673,4 +1695,30 @@ test("the Monster Book keeps only mixed monsters and legends, each once, and dro
     const kept = cleanPages([page, null, { type: "mutant", name: "x" }, { type: "legend", legend: "crystal-dragon", name: "Crystal Dragon" }, "junk"]);
     assert.equal(kept.length, 2);
     assert.ok(addPage(Array(MAX_PAGES).fill(page).map((p, i) => ({ ...p, name: `M${i}` })), { ...page, name: "new" }).full, "the book has a last page");
+});
+
+test("a bigger monster's weapon reaches farther: a Giant about twice, a Colossal three and a half times", () => {
+    const w = { el: "fire", how: "blaster", mod: null }, r = s => weaponStats(w, s).range;
+    assert.equal(r(0.6), r(1), "a tiny one shoots as far as a normal one");
+    assert.ok(Math.abs(r(3) / r(1) - 2) < 1e-9);
+    assert.ok(Math.abs(r(6) / r(1) - 3.5) < 1e-9);
+    assert.equal(r(20), r(1) * 4, "never more than four times");
+});
+
+test("a world saved when worlds were 64 × 42 opens in the middle of new land, with its own blocks, walls and guys", () => {
+    const w = 64, h = 42, cells = new Array(w * h).fill(0), tall = new Array(w * h).fill(0);
+    cells[5 * w + 7] = B.BRICK; tall[5 * w + 7] = 2;
+    cells[10 * w + 20] = B.MIXER;
+    const old = { v: 2, w, h, ground: "snow", cells, tall, units: [{ id: "hero", x: 30, y: 20 }, { id: "cow", x: 3, y: 4 }] };
+    const a = deserialize(old), b = deserialize(old), ox = (W - w) >> 1, oy = (H - h) >> 1;
+    assert.equal(a.get(7 + ox, 5 + oy), B.BRICK);
+    assert.equal(a.height(7 + ox, 5 + oy), 3, "its walls keep their height");
+    assert.equal(a.get(20 + ox, 10 + oy), B.MIXER);
+    assert.equal(a.cells.filter(id => BLOCKS[id]?.mixer).length, 1, "only its own mixer");
+    assert.equal(a.units.filter(u => u.id === "hero").length, 1);
+    assert.deepEqual(a.units.find(u => u.id === "hero"), { id: "hero", x: 30 + ox, y: 20 + oy });
+    assert.ok(a.units.some(u => u.id === "cow" && u.x === 3 + ox && u.y === 4 + oy));
+    assert.ok(a.cells.some((id, i) => id !== AIR && (i % W < ox || i % W >= ox + w)), "new land round it");
+    assert.deepEqual(Array.from(a.cells), Array.from(b.cells), "the same land each time it is opened");
+    assert.equal(a.ground, "snow");
 });

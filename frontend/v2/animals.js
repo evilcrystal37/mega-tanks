@@ -34,7 +34,7 @@ function walkDry(g, c, vx, vy, dt) {
 /** Piranhas rush at anyone standing in their water. */
 function piranha(g, c, dt) {
     let prey = null, pd = 4;
-    for (const e of [...g.goodies(), ...g.foes()]) {
+    for (const e of [...g.around("good", c.x, c.y, pd), ...g.around("bad", c.x, c.y, pd)]) {
         if (e.z > 0.2 || !wetAt(g, e.x, e.y)) continue;
         const d = dist(c, e);
         if (d < pd) { pd = d; prey = e; }
@@ -88,7 +88,7 @@ const graze = ({ speed, follow = false, flees = true }) => (g, c, dt) => {
     const p = g.player;
     if (flees) {
         let foe = null, fd = 3;
-        for (const e of g.foes()) { const d = dist(c, e); if (d < fd) { fd = d; foe = e; } }
+        for (const e of g.around("bad", c.x, c.y, fd)) { if (e.gone) continue; const d = dist(c, e); if (d < fd) { fd = d; foe = e; } }
         if (foe) {
             const d = fd || 1;
             g.face(c, { x: c.x * 2 - foe.x, y: c.y * 2 - foe.y });

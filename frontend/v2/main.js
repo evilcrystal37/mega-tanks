@@ -1,8 +1,8 @@
 /**
- * main.js — the V2 page: screens, block panel, mouse and keyboard, main loop.
+ * main.js — the V2 page: screens, block panel, mouse, touch and keyboard, main loop.
  */
 import { AIR, B, BLOCKS, GROUPS, PALETTE, isBlock, onePerMap } from "./blocks.js";
-import { World, generateWorld, randomGround } from "./world.js";
+import { World, W, H, generateWorld, randomGround } from "./world.js";
 import { Game, WRONG_LIMIT } from "./engine.js";
 import { TREASURES, TREASURE } from "./treasures.js";
 import { DEFAULTS, applyPreset, cleanValue } from "./settings.js";
@@ -16,14 +16,18 @@ import { Store, V1Maps } from "./store.js";
 import { playClip, playEffects, setVolume, setWindLevel, unlockSound } from "./sound.js";
 import { clipPath } from "./phonics.js";
 import { MonsterBook } from "./book.js";
+import { deviceFor, setupFullscreen, setupTouch } from "./touch.js";
 
 const $ = id => document.getElementById(id);
 const view = $("view"), menu = $("menu"), nameInput = $("world-name");
 const settings = Store.loadSettings(); // shared with the game and the renderer
 const renderer = new Renderer(view, settings);
+/** On the home server V2 lives under /v2/, next to Mega Tanks (V1). Online it is alone at the top, with no V1 and no server. */
+const hasV1 = location.pathname.startsWith("/v2");
 const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 
 let screen = "title";  // title | build | play
+let touch = null;      // the stick and buttons on a phone or tablet (touch.js)
 let paused = false;    // a menu is open over the game
 let book = null;       // the Monster Book (book.js), made once the page is ready
 let game = null;
@@ -168,7 +172,7 @@ const MENUS = {
         button("Build", buildNew),
         button("Edit", resumeBuild),
         el("div", { className: "title-row" }, button("Worlds", () => openMenu("worlds")), button("Settings", () => openMenu("settings")), button("Help", () => openMenu("help"))),
-        el("a", { href: "/index.html", textContent: "Mega Tanks (first version)" })),
+        ...(hasV1 ? [el("a", { href: "/index.html", textContent: "Mega Tanks (first version)" })] : [])),
 
     end: () => {
         const won = game.state === "won", best = Store.submitScore(game.score), fight = game.battle;
@@ -206,13 +210,13 @@ const MENUS = {
         };
         fill();
         old.append(el("li", { className: "dim", textContent: "Loading" }));
-        V1Maps.names().then(names => {
+        if (hasV1) V1Maps.names().then(names => {
             old.replaceChildren(...names.map(n => line(n, V1Maps.load)));
             if (!names.length) old.append(el("li", { className: "dim", textContent: "No maps saved in Mega Tanks." }));
         }).catch(() => old.replaceChildren(el("li", { className: "dim", textContent: "The game server did not answer, so these cannot be listed." })));
         return el("div", { className: "sheet wide" }, el("h1", { textContent: "Worlds" }),
             el("h2", { textContent: "Your worlds" }), mine,
-            el("h2", { textContent: "Your Mega Tanks maps" }), old, msg,
+            ...(hasV1 ? [el("h2", { textContent: "Your Mega Tanks maps" }), old] : []), msg,
             button("Back", () => openMenu(home())));
     },
 
@@ -220,10 +224,17 @@ const MENUS = {
         const row = (keys, text) => el("div", {}, el("p", {}, ...keys.map(k => el("kbd", { textContent: k }))), el("span", { textContent: text }));
         return el("div", { className: "sheet wide" }, el("h1", { textContent: "Help" }),
             el("div", { className: "easy-help" },
+                ...(document.body.classList.contains("touch") ? [
+                    row(["Stick"], "Walk"),
+                    row(["Finger"], "Pick up monsters, drag the ground to look round"),
+                    row(["Two fingers"], "Move the map. Pinch to zoom"),
+                    row(["⚔", "➶"], settings.autoFight ? "Fight. Your hero also fights on his own!" : "Sword and bow"),
+                    row(["☰"], "Back to the title screen"),
+                ] : [
                 row(["◀", "▲", "▼", "▶"], "Walk"),
                 row(["Mouse"], "Build: drag a block from the panel"),
                 row(["Esc"], "Back to the title screen"),
-                row(["Space"], settings.autoFight ? "Fight. Your hero also fights on his own!" : "Fight")),
+                row(["Space"], settings.autoFight ? "Fight. Your hero also fights on his own!" : "Fight")])),
             button("Back", () => openMenu(home()), "go"),
             button("All keys and tips", () => openMenu("keys")));
     },
@@ -235,7 +246,7 @@ const MENUS = {
             el("p", { textContent: `Survive ${settings.nightsToWin} nights.${settings.unlimitedLives ? "" : ` You have ${settings.lives} lives.`}` }),
             el("div", { className: "help-cols" },
                 list("Building", [["Drag", "from the panel onto the field"], ["C", "place at the mouse, hold to draw"], ["Left mouse", "draw blocks on the field"], ["Right mouse, V", "remove blocks"], ["Q, E, wheel", "previous or next block"], ["Z", "undo"], ["Mouse at an edge", "move the map"]]),
-                list("Playing", [["WASD, arrows", "walk"], ["Space, X", settings.oneButton ? "fight" : "swing the sword"], ["F", "shoot the bow"], ["Esc", "title screen"], ["+, −, pinch", "zoom"], ["M", "sound on or off"]]),
+                list("Playing", [["WASD, arrows", "walk (the camera comes back to you)"], ["Mouse at an edge", "look around the world"], ["Space, X", settings.oneButton ? "fight" : "swing the sword"], ["F", "shoot the bow"], ["Esc", "title screen"], ["+, −, pinch", "zoom"], ["M", "sound on or off"]]),
                 list("Gamepad", [["Stick, D-pad", "walk"], ["A", settings.oneButton ? "fight" : "sword"], ["Y, right trigger", "bow"], ["B, X", "place or remove (building)"], ["LB, RB", "previous or next block"], ["Start", "title screen"]]),
                 list("Wild creatures", [["Red !", "it is hunting you"], ["Green arrow", "it is hunting zombies"], ["Slenderman", "stay near a torch"], ["Sandworm", "run when the ground shakes"], ["Ghost", "lead it to a campfire"]]),
                 list("Weather", [["Wind", "a wall gives shelter"], ["Snow", "slows you and freezes water"], ["Tornado", "only obsidian is safe"], ["Storm, meteors", "leave the marked circles"], ["Fog", "you see less, and more creatures come out"]])));
@@ -393,7 +404,7 @@ function cycle(by) {
 
 /** Size the panel so that its buttons always fit, and leave out the map when it is tight. */
 function fitPanel() {
-    const size = Math.min(settings.uiSize / 100, Math.max(0.7, innerHeight / 540));
+    const size = Math.min(settings.uiSize / 100, Math.max(0.62, innerHeight / 540));
     document.documentElement.style.setProperty("--panel-ui", size);
     $("minimap").style.display = settings.showMap && innerHeight / size >= 730 ? "" : "none";
 }
@@ -401,7 +412,10 @@ function fitPanel() {
 /** The game and the renderer read `settings` directly; the rest is set here. */
 function applySettings() {
     if (game?.demo) Object.assign(game.cfg, chosenKinds());
-    document.documentElement.style.setProperty("--ui", settings.uiSize / 100);
+    const device = deviceFor(settings.device);
+    document.body.dataset.device = device;
+    document.body.classList.toggle("touch", device !== "desktop");
+    document.documentElement.style.setProperty("--ui", settings.uiSize / 100 * (device === "phone" ? 0.72 : 1));
     fitPanel();
     document.querySelector(".hud-right").style.display = settings.showScore ? "" : "none";
     if (!settings.banners) $("banner").classList.remove("show");
@@ -417,6 +431,7 @@ function changeZoom(by) { settings.zoom = cleanValue("zoom", settings.zoom + by)
 
 let mouse = null;   // { x, y } client position, or null when off the field
 let drag = null;    // a block being dragged from the panel
+let hover = null;   // in a game: the creature the hand would pick up
 let stroke = null;  // { erase, last } while a mouse button draws on the field
 
 const active = () => screen !== "title" && !paused && game.state === "playing";
@@ -506,7 +521,8 @@ function liftBlock(ev) {
 /** Put a carried block down: into the mixer if it is let go on it, or on the map, or back where it came from. */
 function putBlockDown(cell, ev) {
     const { id, from } = drag, w = ev && screen === "play" && renderer.worldAt(ev.clientX, ev.clientY);
-    if (w && (game.recycleBlock(id, w.x, w.y, { x: from.x + 0.5, y: from.y + 0.5 }) || game.feedBlock(id, w.x, w.y, { x: from.x + 0.5, y: from.y + 0.5 }))) return;
+    const mw = w && renderer.mixerAt(ev.clientX, ev.clientY);
+    if (w && (game.recycleBlock(id, w.x, w.y, { x: from.x + 0.5, y: from.y + 0.5 }) || game.feedBlock(id, mw.x, mw.y, { x: from.x + 0.5, y: from.y + 0.5 }))) return;
     if (!(cell && game.putBlock(cell.x, cell.y, id))) game.putBlock(from.x, from.y, id);
 }
 
@@ -542,6 +558,25 @@ let holding = null; // the creature or zombie the hand carries while playing
  * a yellow mark on the map. Nothing while it would go into the mixer.
  * { kind: "spot", x, y, r } for a creature (in tiles), { kind: "cell", x, y, level } for a block.
  */
+/**
+ * Is what is being carried going into the mixer if let go now? "in" lights the machine up bright,
+ * "near" (within a few tiles, and there is room) shows it softly, so the child can find it.
+ */
+function mixerHint() {
+    const m = game?.mixer;
+    if (screen !== "play" || !m || !active()) return null;
+    const w = mouse && renderer.mixerAt(mouse.x, mouse.y);
+    const near = p => p && Math.abs(p.x - m.x) < 4.5 && p.y > m.y - 7 && p.y < m.y + 3.5;
+    const room = !m.sound && !(m.mixT > 0) && !(m.alarmT > 0) && m.slots.length < m.need;
+    let at = null;
+    if (holding && holding.type !== "mutant" && holding.type !== "legend") at = holding;
+    else if (gem || (drag?.block && !onePerMap(drag.id))) at = w;
+    else if (coin) return w && m.sound && Math.abs(w.x - m.x) < 1.9 && w.y > Renderer.machineAt(m).y / T - 0.5 && w.y < m.y + 1 ? "in" : near(w) ? "near" : null;
+    if (!at) return null;
+    if (game.canFeed(at.x, at.y)) return "in";
+    return room && near(at) ? "near" : null;
+}
+
 function landingHint() {
     if (screen !== "play" || !active()) return null;
     if (holding && mouse && book.canSave(holding) && book.over(mouse.x, mouse.y)) return null; // over the book: it goes in there
@@ -553,12 +588,15 @@ function landingHint() {
         return spot && { kind: "spot", x: spot.x, y: spot.y, r: Math.max(0.45, (e.rad ?? 0.3) + 0.2) };
     }
     if (drag?.block && drag.from && mouse) {
-        const w = renderer.worldAt(mouse.x, mouse.y);
+        const w = renderer.mixerAt(mouse.x, mouse.y);
         if (w && !onePerMap(drag.id) && game.canFeed(w.x, w.y)) return null;
         const cell = renderer.cellAt(mouse.x, mouse.y);
-        let at = cell, level = cell ? game.landLevel(cell.x, cell.y, drag.id) : -1;
-        if (level < 0) { at = drag.from; level = Math.max(0, game.landLevel(at.x, at.y, drag.id)); } // it goes back where it came from
-        return { kind: "cell", x: at.x, y: at.y, level, id: drag.id };
+        let at = cell, level = cell ? game.landLevel(cell.x, cell.y, drag.id) : -1, blocked = null;
+        if (level < 0) { // taken: a red mark where the mouse is, and the yellow one where it goes back to
+            if (cell) blocked = { x: cell.x, y: cell.y, level: game.world.get(cell.x, cell.y) > AIR ? game.world.height(cell.x, cell.y) : 0 };
+            at = drag.from; level = Math.max(0, game.landLevel(at.x, at.y, drag.id));
+        }
+        return { kind: "cell", x: at.x, y: at.y, level, id: drag.id, ...(blocked && { blocked }) };
     }
     return null;
 }
@@ -574,7 +612,7 @@ function toggleRide() {
 
 /** A click on the "Ride!" bubble over a monster. */
 function rideClick(ev) {
-    const b = renderer.rideBox, w = b && renderer.worldAt(ev.clientX, ev.clientY);
+    const b = renderer.rideBox, w = b && renderer.cardAt(ev.clientX, ev.clientY, "ride");
     if (!w) return false;
     const x = w.x * T, y = w.y * T;
     if (x < b.x - 4 || x > b.x + b.w + 4 || y < b.y - 4 || y > b.y + b.h + 8) return false;
@@ -585,15 +623,23 @@ function rideClick(ev) {
 function hearRide(fx) {
     for (const f of fx) {
         if (f.t === "climb") speak(`${f.name.replace(/^The /, "")}!`, 1.3);
-        else if (f.t === "mounted") { banner(`You ride the ${f.name}! Press X: ${f.weapon}!`, "good"); speak(`${f.weapon}!`, 1.2, 0.2); }
+        else if (f.t === "mounted") { banner(`You are inside the ${f.name}! Steer it, press X: ${f.weapon}!`, "good"); speak(`${f.weapon}!`, 1.2, 0.2); }
         else if (f.t === "rider-fall") banner("Oops! You fell off!", "bad");
     }
+}
+
+/** The creature or zombie the hand would pick up at a mouse position: by its picture in 3D, else round its feet and body. */
+function grabbable(x, y) {
+    const e = renderer.in3d && renderer.v3?.pickThing(x, y, e => (game.zombies.includes(e) || game.creatures.includes(e)) && game.canGrab(e));
+    if (e) return e;
+    const w = renderer.worldAt(x, y);
+    return w && game.grabAt(w.x, w.y, drawnHeight);
 }
 
 function grabCreature(ev) {
     const w = renderer.worldAt(ev.clientX, ev.clientY);
     if (w && game.collectAt(w.x, w.y)) return; // a click on a treasure takes it
-    const e = w && game.grabAt(w.x, w.y, drawnHeight);
+    const e = grabbable(ev.clientX, ev.clientY);
     if (!e) { liftBlock(ev); return; } // no creature there: a tree, a wall, anything
     if (!game.grab(e)) return;
     holding = e;
@@ -627,7 +673,7 @@ function sayMixerSound(delay = 0) {
 
 /** A click on the mixer: the speaker says the sound again; a funnel gives its creature back. */
 function mixerClick(ev) {
-    const m = game.mixer, w = m && screen === "play" && renderer.worldAt(ev.clientX, ev.clientY);
+    const m = game.mixer, w = m && screen === "play" && renderer.mixerAt(ev.clientX, ev.clientY);
     if (!w || m.mixT > 0) return false;
     const s = Renderer.speakerAt(m);
     if (m.sound && Math.hypot(w.x - s.x, w.y - s.y) < 0.7) { sayMixerSound(); return true; }
@@ -665,7 +711,7 @@ function startCoin(ev, letters) {
 function moveCoin(ev) { $("drag-icon").style.transform = `translate(${ev.clientX}px, ${ev.clientY}px)`; }
 /** A coin let go over the mixer pays it. Anywhere else, it goes back. */
 function dropCoin(ev) {
-    const m = game.mixer, w = renderer.worldAt(ev.clientX, ev.clientY), { letters } = coin;
+    const m = game.mixer, w = renderer.mixerAt(ev.clientX, ev.clientY), { letters } = coin;
     endCoin();
     if (m && w && Math.abs(w.x - m.x) < 1.9 && w.y > Renderer.machineAt(m).y / T - 0.5 && w.y < m.y + 1) game.payCoin(letters);
 }
@@ -702,7 +748,7 @@ function startGem(ev, type) {
 }
 /** A treasure let go over the mixer goes in. Anywhere else, it stays in the collection. */
 function dropGem(ev) {
-    const w = renderer.worldAt(ev.clientX, ev.clientY), { type } = gem;
+    const w = renderer.mixerAt(ev.clientX, ev.clientY), { type } = gem;
     gem = null;
     $("drag-icon").classList.remove("on");
     if (w && game.feedTreasure(type, w.x, w.y)) showTreasures();
@@ -732,7 +778,8 @@ function hearMixer(fx) {
 }
 
 window.addEventListener("pointermove", ev => {
-    trackEdge(ev);
+    if (fingerMove(ev)) return;
+    if (ev.pointerType !== "touch") trackEdge(ev);
     const over = renderer.cellAt(ev.clientX, ev.clientY) && (drag || stroke || ev.target === view);
     mouse = over ? { x: ev.clientX, y: ev.clientY } : null;
     if (drag) moveDrag(ev);
@@ -773,6 +820,7 @@ function keepInBook() {
 
 // A click while carrying puts it down, before anything else sees the click.
 window.addEventListener("pointerdown", ev => {
+    if (ev.target.closest?.("#touch, #t-full, #full-help")) return; // the stick and the buttons keep their own fingers
     if (!press?.sticky || ev.button !== 0) { press = { x: ev.clientX, y: ev.clientY }; return; }
     ev.preventDefault();
     ev.stopPropagation();
@@ -782,6 +830,7 @@ window.addEventListener("pointerdown", ev => {
 
 let erasing = false; // the eraser held down in a game
 window.addEventListener("pointerup", ev => {
+    if (fingerUp(ev)) return;
     erasing = false;
     if (press?.done) { press = null; return; }
     if (carrying() && press && !press.sticky && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) < 12) { press.sticky = true; return; } // a click: keep carrying
@@ -794,6 +843,7 @@ document.addEventListener("pointerleave", () => { mouse = null; });
 
 view.addEventListener("pointerdown", ev => {
     unlockSound();
+    if (ev.pointerType === "touch" && secondFinger(ev)) return;
     if (document.activeElement !== document.body) document.activeElement.blur();
     if (ev.button === 0 && screen === "play" && active()) {
         if (playTool === ERASER) { playErase(ev); erasing = true; return; } // held down, it sweeps
@@ -805,6 +855,7 @@ view.addEventListener("pointerdown", ev => {
         }
         if (rideClick(ev) || mixerClick(ev)) return;
         grabCreature(ev);
+        if (ev.pointerType === "touch" && !holding && !drag) fingerLook(ev); // nothing picked up: the finger drags the view round
         return;
     }
     if (ev.button === 0 && selected === HAND && !ev.ctrlKey) { if (building()) liftUnit(ev); return; }
@@ -815,6 +866,52 @@ view.addEventListener("pointerdown", ev => {
     strokeTo(renderer.cellAt(ev.clientX, ev.clientY));
 });
 view.addEventListener("contextmenu", ev => ev.preventDefault());
+
+// ── Fingers on the field ──────────────────────────────────────────────
+// On a phone or a tablet one finger on empty ground in a game drags the view
+// round (walking brings it back to the hero), and two fingers drag the map
+// while building or in a game; a pinch zooms (the gesture events above).
+
+let look = null;               // { id, x, y }: a finger dragging the view
+const fingers = new Map();     // fingers down on the field: id -> { x, y }
+const tilesPer = px => px / (renderer.scale * T);
+function moveView(dx, dy) {
+    if (screen === "build") renderer.pan(tilesPer(-dx), tilesPer(-dy));
+    else if (screen === "play") renderer.lookAround(tilesPer(-dx), tilesPer(-dy));
+}
+function fingerLook(ev) { look = { id: ev.pointerId, x: ev.clientX, y: ev.clientY }; }
+/** A second finger on the field: stop drawing (undo the stroke so far) and drag the map with both. */
+function secondFinger(ev) {
+    fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (fingers.size < 2) return false;
+    if (stroke) { stroke = null; undoLast(); }
+    if (drag?.from || holding) return true; // carrying something: keep it, just ignore the extra finger
+    look = { two: true };
+    return true;
+}
+/** Follow a finger that drags the view. True when the move was used up. */
+function fingerMove(ev) {
+    if (ev.pointerType !== "touch") return false;
+    const f = fingers.get(ev.pointerId);
+    if (look?.two && f) { // two fingers: move by half of each one's travel, so their middle follows
+        moveView((ev.clientX - f.x) / 2, (ev.clientY - f.y) / 2);
+        fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        return true;
+    }
+    if (f) fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (look?.id === ev.pointerId) { moveView(ev.clientX - look.x, ev.clientY - look.y); look.x = ev.clientX; look.y = ev.clientY; return true; }
+    return false;
+}
+/** A finger lifted. True when it was only dragging the view. */
+function fingerUp(ev) {
+    if (ev.pointerType !== "touch") return false;
+    fingers.delete(ev.pointerId);
+    if (!carrying()) mouse = null; // no finger, no hover
+    if (look?.two) { if (!fingers.size) look = null; press = null; return true; }
+    if (look?.id === ev.pointerId) { look = null; press = null; return true; }
+    return false;
+}
+window.addEventListener("pointercancel", ev => { fingers.delete(ev.pointerId); if (!fingers.size) look = null; });
 /**
  * Pinch on a touchpad zooms the map. Browsers send a pinch as a wheel event
  * with ctrlKey set (Safari also sends gesture events). The page itself never
@@ -925,12 +1022,14 @@ function useKeyTool() {
 // While building the hero stands still and the view moves instead: the mouse
 // near an edge of the field (or gone past it, out of the window) or the arrow
 // keys scroll the map. Over the block panel it stays put.
-const EDGE = 48, PAN_SPEED = 30; // tiles a second
+const EDGE = 48, PAN_SPEED = 30, LOOK_SPEED = 20; // tiles a second
 let edge = [0, 0];
 function trackEdge(ev) {
     const r = $("stage").getBoundingClientRect(), x = ev.clientX, y = ev.clientY;
-    const inView = x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-    const away = x < 0 || y < 0 || x >= innerWidth || y >= innerHeight;
+    let inView = x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+    let away = x < 0 || y < 0 || x >= innerWidth || y >= innerHeight;
+    // In a game: only over the field itself (not the hearts, the book or the toolbox), and never from outside the window.
+    if (screen === "play") { away = false; inView = inView && (ev.target === view || !!holding || !!drag || !!coin || !!gem) && !(holding && book.over(x, y)); }
     const by = (at, lo, hi) => at < lo + EDGE ? -1 : at >= hi - EDGE ? 1 : 0;
     edge = inView || away ? [by(x, r.left, r.right), by(y, r.top, r.bottom)] : [0, 0];
 }
@@ -938,9 +1037,14 @@ function trackEdge(ev) {
 function readInput(dt) {
     let x = 0, y = 0;
     for (const k in MOVE) if (held(k)) { x += MOVE[k][0]; y += MOVE[k][1]; }
+    if (touch && screen === "play") { x += touch.dir.x; y += touch.dir.y; }
     if (screen === "build") {
         if (building()) { x += edge[0]; y += edge[1]; const n = Math.hypot(x, y) || 1; renderer.pan(x / n * PAN_SPEED * dt, y / n * PAN_SPEED * dt); }
         x = y = 0;
+    } else if (screen === "play" && active()) {
+        // The mouse at an edge looks around the world; walking brings the camera back to the hero.
+        if (x || y) renderer.lookHome();
+        else if (edge[0] || edge[1]) { const n = Math.hypot(edge[0], edge[1]); renderer.lookAround(edge[0] / n * LOOK_SPEED * dt, edge[1] / n * LOOK_SPEED * dt); }
     }
     game.input = { x: Math.sign(x), y: Math.sign(y), sword: held("Space") || held("KeyX"), bow: held("KeyF") };
 }
@@ -954,7 +1058,7 @@ let padDown = new Set();       // buttons down in the last frame
 const padKeys = new Set();     // keys the gamepad holds right now
 const padIgnore = new Set();   // pressed in a menu: no effect until released
 
-const held = code => keys.has(code) || padKeys.has(code);
+const held = code => keys.has(code) || padKeys.has(code) || !!touch?.keys.has(code);
 
 function readPad() {
     const pad = [...(navigator.getGamepads?.() ?? [])].find(p => p?.connected && p.mapping === "standard");
@@ -1087,7 +1191,11 @@ function frame(now) {
     if (!paused) {
         if (screen !== "title") { readInput(dt); useKeyTool(); if (stroke && mouse) strokeTo(renderer.cellAt(mouse.x, mouse.y)); }
         pile += dt;
-        while (pile >= STEP) { game.step(STEP); pile -= STEP; }
+        const began = performance.now();
+        while (pile >= STEP) {
+            game.step(STEP); pile -= STEP;
+            if (performance.now() - began > 24) { pile = 0; break; } // too much going on to keep up: a little slow motion, not a frozen screen
+        }
         if (settings.banners) for (const f of game.fx) if (f.t === "banner") banner(f.text, f.tone);
         renderer.effects(game.fx);
         if (screen !== "title") playEffects(game.fx);
@@ -1105,7 +1213,12 @@ function frame(now) {
     updateCoins();
     cursor = ghost;
     landing = landingHint();
-    try { renderer.draw(game, paused ? 0 : dt, { ghost, landing, drift: screen === "title" }); }
+    // The hand over something it can pick up: that one lights up, and the mouse shows an open hand.
+    hover = screen === "play" && active() && !holding && !drag && !coin && !gem && playTool === HAND && mouse ? grabbable(mouse.x, mouse.y) : null;
+    document.body.classList.toggle("can-grab", !!hover);
+    if (game?.mixer) game.mixer.hint = mixerHint();
+    touch.show({ playing: screen === "play" && active() && !paused, canRide: screen === "play" && !!game?.rideTarget?.(), riding: !!game?.player?.riding });
+    try { renderer.draw(game, paused ? 0 : dt, { ghost, landing, hover, drift: screen === "title" }); }
     catch (err) { console.error(err); renderer.c.reset?.(); } // one bad frame is dropped; the next starts clean instead of the screen staying blank
 
     slow -= dt;
@@ -1131,9 +1244,11 @@ book = new MonsterBook({
     ding: () => playEffects([{ t: "book" }]),
     onOpen: open => { if (open) { paused = true; keys.clear(); if (holding) letGo(); } else if (!menuName && screen !== "title") paused = false; },
 });
+touch = setupTouch($("stage"), { ride: () => { if (active() && screen === "play") toggleRide(); }, menu: showTitle, unlock: unlockSound });
+setupFullscreen($("stage"), { unlock: unlockSound, onHelp: open => { if (screen === "play" && !menuName) paused = open; } });
 applySettings();
 showTitle();
 requestAnimationFrame(t => { lastT = t; frame(t); });
 
 // For tests and for tinkering in the browser console.
-window.v2 = { book, get game() { return game; }, get landing() { return landing; }, get screen() { return screen; }, get paused() { return paused; }, get selected() { return selected; }, get cursor() { return cursor; }, UNIT, settings, preset(name) { applyPreset(settings, name); settingsChanged(); }, showTab, renderer, BLOCKS, AIR, openMenu, heard, Renderer };
+window.v2 = { W, H, book, get touch() { return touch; }, applySettings, get game() { return game; }, get landing() { return landing; }, get screen() { return screen; }, get paused() { return paused; }, get selected() { return selected; }, get cursor() { return cursor; }, UNIT, settings, preset(name) { applyPreset(settings, name); settingsChanged(); }, showTab, renderer, BLOCKS, AIR, openMenu, heard, Renderer };

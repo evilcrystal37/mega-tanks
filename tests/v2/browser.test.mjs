@@ -235,9 +235,9 @@ v2("every creature and weather draws without errors, and fast", async p => {
     await p.ev(`{ const g = pose(true), b = g.player;
         [["raptor", -9, -3], ["strider", -5, -2], ["spider", 5, -4], ["slender", 9, 1], ["ghost", -6, 4], ["slenderman", 4, 3]].forEach(([t, x, y]) => C.spawnCreature(g, t, { x: b.x + x, y: b.y + y }));
         ["shambler", "runner", "spitter", "brute"].forEach((t, i) => g.spawnZombie(t, { x: b.x - 3 + i * 2, y: b.y + 5 }));
-        for (const c of g.creatures) { c.target = c.id % 2 ? g.player : g.zombies[0]; } }`);
+        for (const c of g.creatures) { c.target = c.id % 2 ? g.player : g.zombies[0]; } } 0`);
     await sleep(100); await p.shot("creatures-night");
-    await p.ev("Object.assign(v2.game, { isNight: false, phaseT: 30, phaseLen: 40 })");
+    await p.ev("Object.assign(v2.game, { isNight: false, phaseT: 30, phaseLen: 40 }), 0");
     await sleep(100); await p.shot("creatures-day");
     for (const type of ["wind", "snow", "storm", "tornado", "fog", "meteors"]) {
         await p.ev(`{ const g = pose(false); g.phaseLen = g.phaseT = 60;
@@ -459,7 +459,7 @@ v2("the black hole pulls a cow in, recycles a dog dropped on it, and gives out a
     await p.ev("v2.game.tossTreasure(v2.game.hole(), 'diamond'), 0");
     await p.until("v2.game.pickups.some(k => k.kind === 'diamond')", 3000);
     // Bring the camera over the treasure, so it is in the middle of the screen, clear of the corners' buttons.
-    await p.ev("(() => { const k = v2.game.pickups.find(k => k.kind === 'diamond'), pl = v2.game.player; pl.x = k.x; pl.y = Math.min(41, k.y + 3); })(), 0");
+    await p.ev("(() => { const k = v2.game.pickups.find(k => k.kind === 'diamond'), pl = v2.game.player; pl.x = k.x; pl.y = Math.min(v2.H - 1, k.y + 3); })(), 0");
     await sleep(300);
     await p.shot("black-hole-treasure");
     await settle(p);
@@ -483,7 +483,7 @@ v2("in a game the small toolbox has the eraser, the hand and the black hole", as
     assert.deepEqual(await p.ev("[...document.querySelectorAll('#play-tool-row button')].map(b => [b.id, b.getBoundingClientRect().width])"), [["play-eraser", 26], ["play-hand", 26], ["play-hole", 26]]);
     assert.equal(await p.ev("document.getElementById('play-hand').getAttribute('aria-pressed')"), "true", "a game starts with the hand");
     const cow = await p.ev("(() => { const e = v2.game.creatures.find(c => c.type === 'cow'); return [e.x, e.y - 0.4]; })()");
-    const brick = await p.ev("(() => { const i = v2.game.world.cells.findIndex(id => id === 1); return [i % 64 + 0.5, Math.floor(i / 64) + 0.5]; })()");
+    const brick = await p.ev("(() => { const i = v2.game.world.cells.findIndex(id => id === 1); return [i % v2.W + 0.5, Math.floor(i / v2.W) + 0.5]; })()");
     await p.click("document.getElementById('play-eraser')");
     await p.shot("play-tools");
     for (const at of [cow, brick]) { const s = await p.ev(screenAt(at[0], at[1])); await p.mouse("mouseMoved", s); await p.mouse("mousePressed", s, "left", 1); await p.mouse("mouseReleased", s, "left", 0); }
@@ -507,7 +507,7 @@ v2("in a game the hand moves the black hole and the mixer, picked up anywhere on
     await dragBlock(p, HOLE, 5, -1);
     await p.click(button("Play"));
     await settle(p);
-    const where = id => p.ev(`(() => { const i = v2.game.world.cells.indexOf(${id}); return i < 0 ? null : [i % 64, Math.floor(i / 64)]; })()`);
+    const where = id => p.ev(`(() => { const i = v2.game.world.cells.indexOf(${id}); return i < 0 ? null : [i % v2.W, Math.floor(i / v2.W)]; })()`);
     for (const [id, grabAt] of [[MIXER, ([x, y]) => [x + 0.9, y - 2.2]], [HOLE, ([x, y]) => [x + 1.4, y + 0.6]]]) { // the machine's body, the edge of the disc
         const before = await where(id);
         const [px, py] = await p.ev("[Math.floor(v2.game.player.x), Math.floor(v2.game.player.y)]");
@@ -656,8 +656,11 @@ v2("the hand moves creatures; in a game it feeds the Monster Mixer, which wants 
     await p.shot("mixer-monster");
     // In a game the hand moves anything: a tree too.
     const tree = await p.ev(`(() => { const w = v2.game.world, r = v2.renderer, b = r.el.getBoundingClientRect();
-        const seen = (x, y) => r.cellAt(b.left + ((x + 0.5) * 16 - r.ox) * r.scale, b.top + ((y + 0.5) * 16 - r.oy) * r.scale)?.x === x;
-        for (let y = 1; y < 41; y++) for (let x = 1; x < 60; x++) if (seen(x, y) && seen(x + 3, y) && w.get(x, y) === 0 && w.get(x + 3, y) === 0 && !w.unitAt(x, y) && !w.unitAt(x + 3, y) && ![v2.game.player, ...v2.game.zombies, ...v2.game.creatures].some(e => Math.abs(e.x - x - 2) < 6 + (e.size ?? 1) && Math.abs(e.y - y) < 6 + 2 * (e.size ?? 1))) { w.set(x, y, 9); return [x, y]; } })()`);
+        const seen = (x, y) => { // on the screen, and not under the book's icon or the tools
+            const X = b.left + ((x + 0.5) * 16 - r.ox) * r.scale, Y = b.top + ((y + 0.5) * 16 - r.oy) * r.scale;
+            return r.cellAt(X, Y)?.x === x && document.elementFromPoint(X, Y) === r.el;
+        };
+        for (let y = 1; y < v2.H - 1; y++) for (let x = 1; x < v2.W - 4; x++) if (seen(x, y) && seen(x + 3, y) && w.get(x, y) === 0 && w.get(x + 3, y) === 0 && !w.unitAt(x, y) && !w.unitAt(x + 3, y) && ![v2.game.player, ...v2.game.zombies, ...v2.game.creatures].some(e => Math.abs(e.x - x - 2) < 6 + (e.size ?? 1) && Math.abs(e.y - y) < 6 + 2 * (e.size ?? 1))) { w.set(x, y, 9); return [x, y]; } })()`);
     await dragFromTo(p, await p.ev(screenAt(tree[0] + 0.5, tree[1] + 0.5)), await p.ev(screenAt(tree[0] + 3.5, tree[1] + 0.5)));
     assert.deepEqual(await p.ev(`[v2.game.world.get(${tree[0]}, ${tree[1]}), v2.game.world.get(${tree[0] + 3}, ${tree[1]})]`), [0, 9], "the tree moved");
     // ...and into the mixer, with two clicks.
@@ -710,6 +713,27 @@ v2("the hand moves creatures; in a game it feeds the Monster Mixer, which wants 
     await sleep(100);
     await p.shot("mixer-monsters-gallery");
     await p.ev("document.getElementById('gallery').remove()");
+    // Every horror form draws in every mood, walking and biting, and a sweet one made before still draws.
+    const drawn = await p.ev(`(async () => {
+        const { mutantStats, FORMS, MOODS } = await import("./engine.js"), { drawMutant } = await import("./mutantArt.js");
+        const cv = document.createElement("canvas"); cv.width = cv.height = 260; const cc = cv.getContext("2d");
+        let r = 3; const rng = () => ((r = (r * 16807) % 2147483647) / 2147483647), out = [];
+        const base = mutantStats([{ kind: "creature", type: "cow" }, { kind: "block", type: 66 }], rng);
+        const ink = () => { const d = cc.getImageData(0, 0, 260, 260).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; };
+        for (const form of [...FORMS, null]) for (const mood of form ? ["weird", "creepy", "scary", "cute"] : MOODS) {
+            const look = { ...base.look, form, mood, box: form === "mawBody" ? "tv" : base.look.box };
+            cc.clearRect(0, 0, 260, 260);
+            drawMutant(cc, 130, 240, { type: "mutant", id: 7, ...base, look, size: 2, dir: "right", walk: 2, vx: 1, vy: 0, flash: 0, lunge: 0.1, born: 0 }, 2.2);
+            out.push(ink());
+        }
+        // Every kind with looks of its own: its skins, eyes and mouths.
+        for (const mood of MOODS) for (let i = 0; i < 25; i++) {
+            let s, n = 0; do s = mutantStats([{ kind: "creature", type: ["dog", "spider", "eagle", "piranha"][i % 4] }, { kind: "creature", type: "pig" }], rng); while (s.look.mood !== mood && n++ < 4000);
+            cc.clearRect(0, 0, 260, 260); drawMutant(cc, 130, 240, { type: "mutant", id: 8, ...s, size: 2, dir: "left", walk: 1, vx: 0, vy: 0, flash: 0, lunge: 0, born: 0 }, 1 + i); out.push(ink());
+        }
+        return out;
+    })()`);
+    assert.ok(drawn.every(n => n > 500), `every form and mood draws: ${drawn}`);
 });
 
 v2("with the 3D view off, the tilt setting leans the flat picture back, and the mouse still points at the right place", async p => {
@@ -822,10 +846,9 @@ v2("a mixed monster dragged onto the book is kept there, stays in the game, and 
     await p.ev(`(async () => {
         const { spawnCreature } = await import("./creatures.js"), { mutantStats } = await import("./engine.js"), { makeRng } = await import("./world.js");
         const g = v2.game, px = g.player.x, py = g.player.y;
-        for (const e of [...g.creatures, ...g.zombies]) if (Math.abs(e.x - px) < 10 && Math.abs(e.y - py) < 8) e.gone = e.dead = true;
-        g.zombies = []; g.spawnT = g.creatureT = 1e9;
+        g.battle = false; g.creatures = []; g.zombies = []; g.spawnT = g.creatureT = 1e9; // nobody to chase, so they stay where the mouse goes
         const [m] = spawnCreature(g, "mutant", { x: px + 4, y: py + 2 }, { team: "good" });
-        Object.assign(m, mutantStats([{ kind: "creature", type: "cow" }, { kind: "creature", type: "dog" }], makeRng(9)), { born: 0, weaponName: "Snow cannon" });
+        Object.assign(m, mutantStats([{ kind: "creature", type: "cow" }, { kind: "creature", type: "dog" }], makeRng(9)), { born: 0, size: 1, rad: 0.45, weaponName: "Snow cannon" });
         const [L] = spawnCreature(g, "legend", { x: px - 4, y: py + 2 }, { team: "good" });
         Object.assign(L, { legend: "ruby-phoenix", name: "Ruby Phoenix" });
         const [cow] = spawnCreature(g, "cow", { x: px, y: py + 3 }, { team: "good" });
@@ -869,6 +892,7 @@ v2("a mixed monster dragged onto the book is kept there, stays in the game, and 
     await p.send("Input.dispatchKeyEvent", { type: "keyDown", code: "ArrowLeft", key: "ArrowLeft" });
     assert.equal(await p.ev("v2.book.index"), 0);
     assert.equal(await p.ev("document.querySelector('#book .name').textContent"), await p.ev("mm.name"));
+    await p.ev("said.length = 0, 0"); // a name still being called out from before does not count
     await p.click("document.querySelector('#book .say')");
     assert.deepEqual(await p.ev("said"), [await p.ev("mm.name")]);
     await p.click("document.querySelector('#book .bin')");
@@ -879,3 +903,216 @@ v2("a mixed monster dragged onto the book is kept there, stays in the game, and 
     assert.ok(await p.ev("!v2.book.isOpen && !v2.paused && v2.screen === 'play'"), "Esc closes the book, not the game");
     assert.equal(await p.ev("JSON.parse(localStorage.getItem('mega_zombies_v2')).book.length"), 1, "kept in the browser");
 });
+
+v2("in the builder's 3D view, a placed mixer shows", async p => {
+    await p.click(button("Build"));
+    await p.until("v2.screen === 'build'");
+    await p.ev("v2.settings.tilt = 10");
+    await p.until("v2.renderer.in3d && v2.renderer.tilt.pitch === 10", 8000);
+    await p.ev(`(() => { const g = v2.game, c = v2.renderer.cam; return g.place(Math.floor(c.x / 16), Math.floor(c.y / 16) + 1, ${MIXER}); })()`);
+    await p.until("v2.renderer.v3.sprites.has('mixer')", 3000);
+    assert.ok(await p.ev("v2.renderer.v3.sprites.get('mixer').mesh.visible !== false"));
+    await p.shot("build-3d-mixer");
+});
+
+v2("tilted in 3D, the mixer lights up while a carried animal is near it, letting go over it puts it in, and its speaker can be clicked", async p => {
+    await p.click(button("Build"));
+    await p.ev("v2.game.world.restore(new Uint8Array(v2.game.world.cells.length), []), 0");
+    await dragBlock(p, "cow", 3, 3);
+    await dragBlock(p, "hero", 0, 5);
+    await dragBlock(p, MIXER, 0, -2);
+    await p.click(tool("eraser"));
+    await p.ev("v2.settings.tilt = 10");
+    await p.click(button("Play"));
+    await p.until("v2.screen === 'play' && v2.renderer.in3d && v2.renderer.tilt.pitch === 10", 8000);
+    await p.click("document.getElementById('play-hand')");
+    await sleep(300);
+    const proj = (x, h, y) => p.ev(`(async () => { const THREE = await import("./lib/three.module.js"), v = v2.renderer.v3;
+        const q = new THREE.Vector3(${x}, ${h}, ${y}).project(v.camera), r = v.el.getBoundingClientRect();
+        return [r.left + (q.x + 1) / 2 * r.width, r.top + (1 - q.y) / 2 * r.height]; })()`);
+    const m = await p.ev("[v2.game.mixer.x, v2.game.mixer.y]"), cow = await p.ev("(() => { const e = v2.game.creatures.find(c => c.type === 'cow'); return [e.x, e.y]; })()");
+    const from = await proj(cow[0], 0.4, cow[1]);
+    await p.mouse("mousePressed", from, "left", 1);
+    const path = async (to, steps = 8) => { for (let k = 1; k <= steps; k++) await p.mouse("mouseMoved", [from[0] + (to[0] - from[0]) * k / steps, from[1] + (to[1] - from[1]) * k / steps], "left", 1); };
+    await path(await proj(m[0] + 3, 0.5, m[1] + 1));
+    await sleep(150);
+    assert.equal(await p.ev("v2.game.mixer.hint"), "near", "close by: the machine shows softly");
+    await p.mouse("mouseMoved", await proj(m[0], 1.6, m[1]), "left", 1);
+    await sleep(150);
+    assert.equal(await p.ev("v2.game.mixer.hint"), "in", "over the machine: bright, let go now");
+    await p.shot("mixer-hint-3d");
+    await p.mouse("mouseReleased", await proj(m[0], 1.6, m[1]), "left", 0);
+    await p.until("v2.game.mixer.slots.length === 1", 2000);
+    await p.until("v2.game.mixer.hint === null", 2000); // nothing carried: no light
+    // The speaker button, drawn on the standing machine, is hit where it shows.
+    await p.ev("(() => { const g = v2.game; g.feedBlock(3, g.mixer.x, g.mixer.y - 1); })(), 0");
+    await p.until("v2.game.mixer.sound", 3000);
+    await p.ev("v2.settings.tilt = 40"); // a steep angle: the button stands well above the ground behind it
+    await p.until("v2.renderer.tilt.pitch === 40", 6000);
+    await sleep(200);
+    const n = await p.ev("v2.heard.length");
+    const spk = await p.ev(`(async () => { const THREE = await import("./lib/three.module.js"), v = v2.renderer.v3, s = v.sprites.get("mixer"), at = v2.Renderer.speakerAt(v2.game.mixer);
+        const u = (at.x * 16 * s.res + s.off[0]) / s.cv.width, w = 1 - (at.y * 16 * s.res + s.off[1]) / s.cv.height;
+        const q = new THREE.Vector3(u - 0.5, w, 0.5).applyMatrix4(s.mesh.matrixWorld).project(v.camera), r = v.el.getBoundingClientRect();
+        return [r.left + (q.x + 1) / 2 * r.width, r.top + (1 - q.y) / 2 * r.height]; })()`);
+    await p.mouse("mouseMoved", spk);
+    await p.mouse("mousePressed", spk, "left", 1);
+    await p.mouse("mouseReleased", spk, "left", 0);
+    await p.until(`v2.heard.length === ${n} + 1`, 2000);
+});
+
+v2("in a game: the mouse at an edge looks around and walking comes back; the hand lights up what it can grab; riding hides the hero inside", async p => {
+    await p.click(button("Play"));
+    await p.ev("v2.settings.tilt = 20");
+    await p.until("v2.screen === 'play' && v2.renderer.in3d && v2.renderer.tilt.pitch === 20", 8000);
+    const r = await p.ev("(() => { const b = document.getElementById('stage').getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; })()");
+    const x0 = await p.ev("v2.renderer.cam.x");
+    await p.mouse("mouseMoved", [r[0] + r[2] - 5, r[1] + r[3] / 2]);
+    await sleep(800);
+    assert.ok(await p.ev(`v2.renderer.cam.x > ${x0} + 16 * 4 && !!v2.renderer.free`), "the view moved right, the hero stayed");
+    await p.mouse("mouseMoved", [r[0] + r[2] / 2, r[1] + r[3] / 2]);
+    await p.down("ArrowLeft"); await sleep(150); await p.up("ArrowLeft");
+    await p.until("!v2.renderer.free", 2000);
+    // A monster of your own beside the hero: hovering its body lights it up; E gets inside it.
+    await p.ev(`(async () => {
+        const { spawnCreature } = await import('./creatures.js'), { mutantStats } = await import('./engine.js'), { makeRng } = await import('./world.js'), { makeWeapon, weaponName } = await import('./weapons.js');
+        const g = v2.game, px = Math.floor(g.player.x), py = Math.floor(g.player.y);
+        for (let y = py - 3; y <= py + 3; y++) for (let x = px - 5; x <= px + 6; x++) if (!v2.BLOCKS[g.world.get(x, y)]?.mixer) g.world.set(x, y, 0);
+        g.zombies = []; g.spawnT = g.creatureT = 1e9;
+        for (const c of g.creatures) if (Math.hypot(c.x - px, c.y - py) < 8) c.gone = true;
+        const [c] = spawnCreature(g, 'mutant', { x: px + 3.5, y: py + 0.5 }, { team: 'good' });
+        Object.assign(c, mutantStats([{ kind: 'creature', type: 'cow' }, { kind: 'creature', type: 'dog' }], makeRng(3)), { born: 0, life: 1e9, thinkT: 99, team: 'good', name: 'Testy' });
+        c.weapon = makeWeapon(makeRng(4), c.look); c.weaponName = weaponName(c.weapon); c.vx = c.vy = 0;
+    })()`);
+    await sleep(400);
+    const body = await p.ev(`(async () => { const THREE = await import("./lib/three.module.js"), v = v2.renderer.v3, m = v2.game.creatures.find(c => c.name === 'Testy');
+        const q = new THREE.Vector3(m.x, 0.8, m.y).project(v.camera), b = v.el.getBoundingClientRect();
+        return [b.left + (q.x + 1) / 2 * b.width, b.top + (1 - q.y) / 2 * b.height]; })()`);
+    await p.mouse("mouseMoved", body);
+    await p.until("v2.renderer.marks.hover?.name === 'Testy' && document.body.classList.contains('can-grab')", 2000);
+    await p.ev("(() => { const g = v2.game, m = g.creatures.find(c => c.name === 'Testy'); g.player.x = m.x - m.rad - 0.6; g.player.y = m.y; })(), 0");
+    await p.press("KeyE");
+    await p.until("v2.game.player.riding?.name === 'Testy' && !v2.game.player.climb", 3000);
+    assert.equal(await p.ev("v2.renderer.v3.sprites.has(v2.game.player)"), false, "the hero is not drawn: it is inside");
+});
+
+// ── iPhone and iPad ───────────────────────────────────────────────────
+
+/** Start a game with open ground round the hero and no one else about, so a finger finds nothing to pick up. */
+async function openGround(p) {
+    await p.tap(button("Play"));
+    await p.until("v2.screen === 'play'");
+    await p.ev(`(() => { const g = v2.game, px = Math.floor(g.player.x), py = Math.floor(g.player.y);
+        for (let y = py - 8; y <= py + 8; y++) for (let x = px - 12; x <= px + 12; x++) if (g.world.inside(x, y)) g.world.set(x, y, v2.AIR);
+        g.zombies = []; g.creatures = []; g.spawnT = g.creatureT = 1e9; })()`);
+    await sleep(300);
+}
+
+v2("on an iPhone held sideways: found on its own, a stick walks the hero, buttons fight and ride, a finger drags the view round", async p => {
+    assert.equal(await p.ev("document.body.dataset.device"), "phone");
+    assert.ok(await p.ev("getComputedStyle(document.getElementById('rotate')).display === 'none'"), "sideways: no word to turn it");
+    await openGround(p);
+    for (const id of ["stick", "t-sword", "t-bow", "t-menu"]) assert.ok(await p.ev(`document.getElementById('${id}').offsetParent !== null`), `${id} shows`);
+    assert.equal(await p.ev("getComputedStyle(document.getElementById('t-ride')).visibility"), "hidden", "nothing to ride: no ride button");
+    // The score sits clear of the menu button.
+    assert.ok(await p.ev("document.getElementById('hud-score').getBoundingClientRect().right <= document.getElementById('t-menu').getBoundingClientRect().left"));
+    // The stick: push it right and the hero walks right; let go and he stops.
+    const st = await p.ev(`(() => { const r = document.getElementById('stick').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width]; })()`);
+    const x0 = await p.ev("v2.game.player.x");
+    await p.touch("touchStart", [[st[0], st[1]]]);
+    await p.touch("touchMove", [[st[0] + st[2] * 0.4, st[1]]]);
+    await sleep(600);
+    assert.deepEqual(await p.ev("({ ...v2.touch.dir })"), { x: 1, y: 0 });
+    assert.ok(await p.ev("v2.game.player.x") > x0 + 0.5, "walked right");
+    // A second finger holds the sword while the first still walks.
+    const sw = await p.ev(`(() => { const r = document.getElementById('t-sword').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    await p.touch("touchStart", [[st[0] + st[2] * 0.4, st[1]], sw]);
+    await sleep(100);
+    assert.ok(await p.ev("v2.game.input.sword && v2.game.input.x === 1"), "walking and swinging at once");
+    await p.touch("touchEnd");
+    await sleep(100);
+    assert.deepEqual(await p.ev("({ ...v2.touch.dir, sword: v2.game.input.sword })"), { x: 0, y: 0, sword: false });
+    // A finger on empty ground drags the view; the stick brings it back to the hero.
+    const [cx, cy] = await p.ev(near(4, -2));
+    await p.touch("touchStart", [[cx, cy]]);
+    for (let i = 1; i <= 6; i++) await p.touch("touchMove", [[cx - i * 25, cy]]);
+    await p.touch("touchEnd");
+    assert.ok(await p.ev("v2.renderer.free && v2.renderer.free.x > v2.renderer.cam.x + 40"), "looked to the right");
+    assert.ok(!await p.ev("document.body.classList.contains('grabbing')"), "picked nothing up");
+    await p.touch("touchStart", [[st[0], st[1]]]); await p.touch("touchMove", [[st[0] - st[2] * 0.4, st[1]]]); await sleep(100); await p.touch("touchEnd");
+    assert.equal(await p.ev("v2.renderer.free"), null, "walking brings the camera home");
+    // A friendly monster close by: the ride button lights up, and a tap climbs in and out.
+    await p.ev(`(async () => { const { spawnCreature } = await import('./creatures.js'), { mutantStats } = await import('./engine.js'), g = v2.game;
+        const [m] = spawnCreature(g, 'mutant', { x: g.player.x + 1, y: g.player.y }, { team: 'good' });
+        let r = 4; Object.assign(m, mutantStats([{ kind: 'creature', type: 'cow' }, { kind: 'creature', type: 'dog' }], () => ((r = (r * 16807) % 2147483647) / 2147483647)), { born: 0, size: 1, rad: 0.45, weapon: { el: 'snow', how: 'cannon', mod: null }, weaponName: 'Snow Cannon' }); })()`);
+    await p.until("getComputedStyle(document.getElementById('t-ride')).visibility === 'visible'");
+    await p.tap("document.getElementById('t-ride')");
+    await p.until("v2.game.player.riding");
+    await p.until("document.getElementById('t-ride').textContent === 'OUT'");
+    // The menu button goes back to the title screen.
+    await p.tap("document.getElementById('t-menu')");
+    await p.until("v2.screen === 'title'");
+    await p.shot("touch-phone");
+}, { width: 844, height: 390, touch: true, scale: 1 });
+
+v2("on an iPad: found on its own, with big touch controls; two fingers move the map while building", async p => {
+    assert.equal(await p.ev("document.body.dataset.device"), "tablet");
+    await openGround(p);
+    assert.ok(await p.ev("document.getElementById('stick').getBoundingClientRect().width >= 160"), "a big stick");
+    await p.tap("document.getElementById('t-menu')");
+    await p.until("v2.screen === 'title'");
+    await p.tap(button("Build"));
+    await p.until("v2.screen === 'build' && v2.renderer.look");
+    await settle(p);
+    const look0 = await p.ev("v2.renderer.look.x"), [cx, cy] = await p.ev(near(0, 0));
+    await p.touch("touchStart", [[cx, cy]]);
+    await p.touch("touchStart", [[cx, cy], [cx + 80, cy]]);
+    for (let i = 1; i <= 5; i++) await p.touch("touchMove", [[cx - i * 30, cy], [cx + 80 - i * 30, cy]]);
+    await p.touch("touchEnd");
+    assert.ok(await p.ev("v2.renderer.look.x") > look0 + 40, "the map moved with both fingers");
+}, { width: 1180, height: 820, touch: true, scale: 1 });
+
+v2("a computer keeps mouse and keys, and the Device setting can pick a phone by hand", async p => {
+    assert.equal(await p.ev("document.body.dataset.device"), "desktop");
+    await p.click(button("Play"));
+    await p.until("v2.screen === 'play'");
+    assert.ok(await p.ev("document.getElementById('touch').offsetParent === null"), "no touch controls on a computer");
+    await p.ev("v2.settings.device = 'phone', v2.applySettings(), 0");
+    assert.ok(await p.ev("document.body.dataset.device === 'phone' && document.getElementById('stick').offsetParent !== null"));
+    await p.ev("v2.settings.device = 'auto', v2.applySettings(), 0");
+    assert.equal(await p.ev("document.body.dataset.device"), "desktop");
+});
+
+v2("an iPhone held upright asks to be turned sideways", async p => {
+    assert.ok(await p.ev("getComputedStyle(document.getElementById('rotate')).display !== 'none'"));
+}, { width: 390, height: 844, touch: true, scale: 1 });
+
+v2("the full screen button fills the screen and leaves it, or shows the Home Screen way where the browser cannot", async p => {
+    const full = "document.getElementById('t-full')", tapFull = () => p.tap(full);
+    assert.ok(await p.ev(`${full}.offsetParent !== null`), "on the title");
+    // The test browser never grants full screen, so its two calls are played by stand-ins here.
+    await p.ev(`(() => { let at = null; const set = e => { at = e; document.dispatchEvent(new Event("fullscreenchange")); };
+        Object.defineProperty(document, "fullscreenElement", { get: () => at });
+        document.documentElement.requestFullscreen = async function () { if (!navigator.userActivation.isActive) throw new Error("not from a tap"); set(this); };
+        document.exitFullscreen = async () => set(null); })()`);
+    await tapFull();
+    await p.until("document.fullscreenElement === document.documentElement");
+    await tapFull();
+    await p.until("!document.fullscreenElement");
+    // The menu button's tap must not go on to press the full screen button that shows under it.
+    await openGround(p);
+    await p.tap("document.getElementById('t-menu')");
+    await p.until("v2.screen === 'title'");
+    await sleep(200);
+    assert.ok(!await p.ev("document.fullscreenElement"), "one tap, one button");
+    await openGround(p);
+    assert.ok(await p.ev(`(() => { const box = id => document.getElementById(id).getBoundingClientRect(); return box("hud-score").right <= box("t-full").left && box("t-full").right <= box("t-menu").left; })()`), "score, full screen, menu: side by side");
+    await p.shot("touch-fullscreen-button");
+    // As in Safari on an iPhone: no way to fill the screen.
+    await p.ev("Object.defineProperty(document, 'fullscreenEnabled', { value: false }), 0");
+    await tapFull();
+    await p.until("document.getElementById('full-help').classList.contains('on') && v2.paused");
+    await p.shot("touch-fullscreen-help");
+    await p.tap("document.querySelector('#full-help button')");
+    await p.until("!document.getElementById('full-help').classList.contains('on') && !v2.paused");
+}, { width: 844, height: 390, touch: true, scale: 1 });

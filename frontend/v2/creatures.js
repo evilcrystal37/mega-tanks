@@ -3,7 +3,7 @@
  * zombies, and changes its mind every few seconds.
  */
 import { B, BLOCKS } from "./blocks.js";
-import { W, H, pathField } from "./world.js";
+import { W, H, areasFrom, regions } from "./world.js";
 import { MONSTERS } from "./monsters.js";
 import { ANIMALS } from "./animals.js";
 import { fireWeapon, weaponStats, HOWS, ELEMENTS } from "./weapons.js";
@@ -70,12 +70,6 @@ export function spawnCreature(g, type, at, { team } = {}) {
     return out;
 }
 
-function nearest(list, c) {
-    let best = null, bd = Infinity;
-    for (const e of list) { if (e.gone || e === c) continue; const d = dist(e, c); if (d < bd) { bd = d; best = e; } }
-    return best;
-}
-
 /** A wild creature is good (hunts the bad side) or bad (hunts you and your friends). */
 const pickTeam = g => g.cfg.cHunt === "you" ? "bad" : g.cfg.cHunt === "zombies" ? "good" : g.rng() < 0.5 ? "bad" : "good";
 
@@ -84,14 +78,10 @@ const pickTeam = g => g.cfg.cHunt === "you" ? "bad" : g.cfg.cHunt === "zombies" 
  * they go for the nearest bad one they can walk to.
  */
 function pickTarget(g, c) {
-    if (c.team !== "good" || CREATURES[c.type].flier || CREATURES[c.type].blinks || c.flies) return nearest(c.team === "good" ? g.foes() : g.goodies(), c); // fliers and blinkers reach anyone
-    c.reachT = (c.reachT ?? 0) - 1 / 60;
-    if (c.reachT <= 0 || !c.reach) {
-        c.reachT = 1;
-        c.reach = pathField(g.world, clamp(Math.floor(c.x), 0, W - 1), clamp(Math.floor(c.y), 0, H - 1), c.reach, false);
-    }
-    const open = e => c.reach[clamp(Math.floor(e.y), 0, H - 1) * W + clamp(Math.floor(e.x), 0, W - 1)] < Infinity;
-    return nearest(g.foes().filter(open), c);
+    const d = CREATURES[c.type];
+    if (d.flier || d.blinks || c.flies) return g.nearestSeen(c, c.team === "good" ? "bad" : "good"); // fliers and blinkers reach anyone
+    if (c.team === "good") return g.nearestWalk(c, "bad", false);
+    return g.nearestWalk(c, "good", (d.smash ?? 0) * g.cfg.zBreak > 0) ?? g.nearestSeen(c, "good");
 }
 
 /** The other side, for hits that land on an area. */
@@ -162,18 +152,16 @@ function stepStrider(g, c, dt) {
 
 // ── Slenderman: teleports closer and drains whoever he looks at ───────
 
-const reach = new Float32Array(W * H);
-
 /** A free spot near `at` that `from` could walk to without passing a wall. */
 export function ringSpot(g, at, rMin, rMax, from) {
     if (!from) return null;
-    pathField(g.world, clamp(Math.floor(from.x), 0, W - 1), clamp(Math.floor(from.y), 0, H - 1), reach, false);
+    const areas = areasFrom(g.world, clamp(Math.floor(from.x), 0, W - 1), clamp(Math.floor(from.y), 0, H - 1)), area = regions(g.world);
     for (let n = 0; n < 24; n++) {
         const a = g.rng() * Math.PI * 2, r = g.rand(rMin, rMax);
         const x = at.x + Math.cos(a) * r, y = at.y + Math.sin(a) * r;
         if (g.solidFor({}, Math.floor(x), Math.floor(y))) continue;
         const s = { x: Math.floor(x) + 0.5, y: Math.floor(y) + 0.5 };
-        if (g.wallBetween(s, at) || !(reach[Math.floor(s.y) * W + Math.floor(s.x)] < Infinity)) continue;
+        if (g.wallBetween(s, at) || !areas.has(area[Math.floor(s.y) * W + Math.floor(s.x)])) continue;
         if (!g.nearBlock(s, B.TORCH, 4)) return s;
     }
     return null;
@@ -279,7 +267,7 @@ function useWeapon(g, c, t, dt) {
     c.wcd = (c.wcd ?? 1.5) - dt;
     c.burstT = Math.max(0, (c.burstT ?? 0) - dt);
     c.firing = Math.max(0, (c.firing ?? 0) - dt);
-    const st = weaponStats(c.weapon), how = HOWS[c.weapon.how], d = dist(c, t);
+    const st = weaponStats(c.weapon, c.size), how = HOWS[c.weapon.how], d = dist(c, t);
     if (how.builder || d > st.range * 0.9) { c.burstT = 0; return; }
     const fire = () => {
         const n = d || 1;
