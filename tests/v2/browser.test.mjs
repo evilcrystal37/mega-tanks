@@ -1116,3 +1116,57 @@ v2("the full screen button fills the screen and leaves it, or shows the Home Scr
     await p.tap("document.querySelector('#full-help button')");
     await p.until("!document.getElementById('full-help').classList.contains('on') && !v2.paused");
 }, { width: 844, height: 390, touch: true, scale: 1 });
+
+v2("on an iPhone the first tap switches the sound on, and it comes back after a call", async p => {
+    // Stand-in for the iPhone's rule: sound starts only while a tap is ending, not when the finger goes down or by itself.
+    await p.ev(`(() => {
+        window.made = [];
+        window.AudioContext = class extends AudioContext {
+            constructor() { super(); this.on = "suspended"; made.push(this); }
+            get state() { return this.on; }
+            resume() { if (!["touchend", "click"].includes(window.event?.type)) return Promise.reject(new Error("not in a tap")); this.on = "running"; return super.resume(); }
+        };
+    })()`);
+    assert.ok(!await p.ev("v2.soundRuns()"), "silent at first");
+    await p.tap(button("Play"));
+    await p.until("v2.screen === 'play'");
+    assert.ok(await p.ev("v2.soundRuns()"), "the tap on Play is enough");
+    await p.ev("made[0].on = 'interrupted', 0"); // a phone call
+    assert.ok(!await p.ev("v2.soundRuns()"));
+    await p.tap("document.getElementById('t-sword')"); // the game's own buttons count too
+    assert.ok(await p.ev("v2.soundRuns()"), "back at the next tap");
+    assert.equal(await p.ev("made.length"), 1);
+}, { width: 844, height: 390, touch: true, scale: 1 });
+
+v2("on an iPhone names are said with the game's own sound, never the phone's voice, and sound that stops comes back by itself", async p => {
+    await p.ev(`(() => { window.voice = 0; speechSynthesis.speak = () => voice++;
+        window.made = []; window.started = 0;
+        const start = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { if (this.buffer?.duration < 1.6 && this.buffer.duration > 0.1 && !this.loop) started++; return start.apply(this, a); };
+        window.AudioContext = class extends AudioContext { constructor() { super(); made.push(this); } get currentTime() { return this.frozen ?? super.currentTime; } }; })()`);
+    await openGround(p);
+    await p.until("v2.soundRuns()");
+    // A mixed monster comes out of the mixer: its made-up name, one word after another.
+    await p.ev("started = 0, v2.game.emit('mutant', { x: 5, y: 5, name: 'Evil Tiny Slimy Cowdog', team: 'bad' }), 0");
+    await p.until("started >= 5", 5000);
+    assert.deepEqual(await p.ev("import('./sound.js').then(m => m.sayWords('Giant Starry Crahtubhtub!', { pitch: 0.6 }))"), ["giant", "starry", "cra", "htub", "htub"]);
+    assert.equal(await p.ev("voice"), 0, "the phone's own voice stays out of it");
+    // The iPhone stops the sound: it is running again a moment later, with no tap.
+    await p.ev("made[0].suspend().then(() => 0)");
+    await p.until("v2.soundRuns()", 3000);
+    // It says it runs, but its clock stands still: switched off and on.
+    await p.ev("(() => { const a = made[0], off = a.suspend; window.offs = 0; a.suspend = function () { offs++; a.frozen = undefined; return off.call(a); }; a.frozen = a.currentTime; })()");
+    await p.until("offs > 0 && v2.soundRuns()", 5000);
+    // And if even that does not help, the next tap makes a new one.
+    await p.ev("(() => { const a = made[0]; a.suspend = () => Promise.resolve(); a.frozen = a.currentTime; })()");
+    await sleep(3600);
+    await p.tap("document.getElementById('t-sword')");
+    await p.until("made.length === 2 && v2.soundRuns()", 3000);
+    assert.ok(await p.ev("import('./sound.js').then(m => m.playClip('sounds/ab.m4a'))"), "and it plays");
+}, { width: 844, height: 390, touch: true, scale: 1 });
+
+test("every name the game can say has its recording", async () => {
+    const { existsSync } = await import("node:fs"), { ALL_PIECES, PIECES, WORDS } = await import("./words.mjs"), made = await import("../../frontend/v2/words.js"), { wordPath } = await import("../../frontend/v2/voice.js");
+    for (const w of WORDS) assert.ok(made.WORDS.has(w), `run node tests/v2/make-words.mjs: "${w}" is new`);
+    for (const w of ALL_PIECES) assert.ok(made.PIECES.has(w), `run node tests/v2/make-words.mjs: "${w}" is new`);
+    for (const w of [...WORDS, ...PIECES]) assert.ok(existsSync(new URL(`../../frontend/v2/${wordPath(w)}`, import.meta.url)), wordPath(w));
+});

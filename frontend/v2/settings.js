@@ -22,6 +22,7 @@ export const SECTIONS = [
         number("lives", "Lives", 3, 1, 10, 1, "", "Used from the next game on."),
         times("drops", "Hearts and treats dropped", "", 5, 0),
         yes("twoLetterSounds", "Mixer: two-letter sounds too", false, "Off: the Monster Mixer asks only for three-letter words (CAT, DOG). On: also sounds like SH, EE, AT."),
+        yes("fourLetterWords", "Mixer: four-letter words too", false, "Off: only three-letter words. On: also words like FROG, FISH, MOON, mixed in."),
     ] },
     { id: "you", title: "Hero", items: [
         yes("autoFight", "Hero fights on his own", false, "Walk and build. He attacks whatever is close."),
@@ -114,7 +115,7 @@ export const DEFAULTS = Object.freeze({ ...Object.fromEntries(ITEMS.map(i => [i.
  * presets is still DEFAULTS.
  */
 export const START = Object.freeze({
-    nightsToWin: 20, endless: true, dayLen: 180, nightLen: 10, firstDay: 180, unlimitedLives: true, lives: 3, drops: 1, twoLetterSounds: false,
+    nightsToWin: 20, endless: true, dayLen: 180, nightLen: 10, firstDay: 180, unlimitedLives: true, lives: 3, drops: 1, twoLetterSounds: false, fourLetterWords: false,
     autoFight: true, oneButton: false, safe: false, trapsHurt: true, hearts: 10, speed: 1, swordPower: 1, bowPower: 1, attackSpeed: 1, heal: 1,
     zombies: true, zCount: 1, zMax: 60, zSpeed: 1, zPower: 1, zHealth: 1, zBreak: 1, zDay: true, zBurn: true,
     z_shambler: true, z_runner: true, z_spitter: true, z_brute: true,

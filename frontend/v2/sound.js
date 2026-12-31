@@ -1,4 +1,7 @@
-/** sound.js — small synthesized sounds, and the short spoken sound clips the Monster Mixer plays. */
+/** sound.js — small synthesized sounds, the short spoken sound clips the Monster Mixer plays, and names said from recorded words. */
+import { phrase, wordPath } from "./voice.js";
+import { PIECES, WORDS } from "./words.js";
+
 let level = 0.5; // 0 = sound off
 let ac = null, out = null, noiseBuf = null, wind = null;
 const last = {};
@@ -15,9 +18,59 @@ export function unlockSound() {
         noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
         const d = noiseBuf.getChannelData(0);
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        const mine = ac;
+        ac.addEventListener?.("statechange", () => { if (ac === mine) guard(); });
     }
-    if (ac.state === "suspended") ac.resume().catch(() => {});
+    if (ac.state !== "running") ac.resume().catch(() => {}); // "suspended", or on an iPhone "interrupted" after a call
 }
+
+/**
+ * Switch sound on at every kind of tap, click or key there is, wherever it lands. An iPhone or iPad allows
+ * sound only when a tap ends (not when the finger goes down), and turns it off again after a call or a
+ * visit to another app, so this goes on listening.
+ */
+export function listenForTaps(target = window) {
+    // Like a video and not like a ringtone: heard with the iPhone's silent switch on too.
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { /* an older iPhone */ }
+    const wake = () => {
+        if (stuck > 2) startOver(); // it would not come back by itself: a new one, which a tap may start
+        if (ac?.state !== "running") {
+            unlockSound();
+            if (ac) { const s = ac.createBufferSource(); s.buffer = ac.createBuffer(1, 1, 22050); s.connect(ac.destination); s.start(); } // older iPhones wake up only when something plays
+        }
+    };
+    for (const type of ["touchend", "pointerup", "click", "keydown"]) target.addEventListener(type, wake, { capture: true, passive: true });
+    document.addEventListener("visibilitychange", guard);
+    setInterval(guard, 700);
+}
+
+// ── Keeping it running ────────────────────────────────────────────────
+// An iPhone can stop the game's sound at any moment (a call, another app, its own voice) and does not
+// always start it again. Sometimes it even says the sound runs while its clock stands still.
+
+let stuck = 0, clock = -1; // how many looks in a row found it stopped, and its clock at the last one
+
+/** Look whether the sound still runs, and start it again if it does not. */
+export function guard() {
+    if (!ac || document.hidden) { stuck = 0; clock = -1; return; }
+    const still = ac.state === "running" && ac.currentTime === clock;
+    clock = ac.currentTime;
+    if (ac.state === "running" && !still) { stuck = 0; return; }
+    stuck++;
+    if (still) { if (stuck > 1) { const mine = ac; mine.suspend().then(() => mine.resume()).catch(() => {}); } } // it says it runs, but it does not: off and on
+    else ac.resume().catch(() => {});
+}
+
+/** Throw the stopped sound away; the next tap makes a new one. The recordings stay. */
+function startOver() {
+    const old = ac;
+    ac = out = noiseBuf = wind = null; stuck = 0; clock = -1; saying = [];
+    for (const k in last) delete last[k];
+    old?.close?.().catch(() => {});
+}
+
+/** Is sound really coming out? */
+export const soundRuns = () => ac?.state === "running";
 
 /** Loudness from 0 (off) to 1. */
 export function setVolume(v) {
@@ -127,7 +180,7 @@ SOUNDS["rider-fall"] = () => { tone("square", 500, 90, 0.4, 0.14); noise(600, 10
 const GAP = { chip: 0.07, hurt: 0.05, break: 0.04, turret: 0.06, place: 0.03, weapon: 0.07, build: 0.05, "magic-hit": 0.06 };
 
 export function playEffects(fx) {
-    if (!ac || !level) return;
+    if (!ac || !level || ac.state !== "running") return; // while it is off nothing is saved up, to all sound at once later
     for (const f of fx) {
         const s = SOUNDS[f.t];
         if (!s || ac.currentTime - (last[f.t] ?? -1) < (GAP[f.t] ?? 0.03)) continue;
@@ -153,12 +206,48 @@ export function setWindLevel(level) {
 
 const clips = new Map(); // path -> decoded sound, or the promise of it
 
+/** The decoded recording at `path`, or null; fetched once. A failed fetch is tried again the next time. */
+function clip(path) {
+    if (!clips.has(path)) clips.set(path, fetch(path).then(r => { if (!r.ok) throw new Error(path); return r.arrayBuffer(); }).then(b => ac.decodeAudioData(b)).catch(() => { clips.delete(path); return null; }));
+    return clips.get(path);
+}
+
+let saying = [], turn = 0; // the words being said now; and whose turn it is to speak
+
+/**
+ * Say a name from recorded words. `pitch` as for a reading voice: under 1 it growls, over 1 it chirps.
+ * A new name cuts off the one before. Resolves to the words said, or null.
+ */
+export async function sayWords(text, { pitch = 1, delay = 0 } = {}) {
+    if (!ac || !level) return null;
+    const mine = ++turn, from = performance.now(), list = phrase(text, WORDS, PIECES);
+    const bufs = await Promise.all(list.map(p => clip(wordPath(p.clip))));
+    const wait = delay - (performance.now() - from) / 1000; // loading took part of the pause
+    if (wait > 0.05) await new Promise(r => setTimeout(r, wait * 1000));
+    if (mine !== turn || !ac || ac.state !== "running") return null;
+    for (const s of saying) try { s.stop(); } catch { /* it had ended */ }
+    saying = [];
+    const rate = Math.max(0.7, Math.min(1.2, 0.72 + pitch * 0.28));
+    let t = ac.currentTime + 0.02;
+    list.forEach((p, i) => {
+        if (!bufs[i]) return;
+        const s = ac.createBufferSource(), g = ac.createGain();
+        s.buffer = bufs[i]; s.playbackRate.value = rate; g.gain.value = 1.3;
+        if (p.joined) t -= 0.05; // the pieces of one word run together
+        s.connect(g).connect(out); s.start(t);
+        t += bufs[i].duration / rate;
+        saying.push(s);
+    });
+    return list.filter((p, i) => bufs[i]).map(p => p.clip);
+}
+
 /** Play a short recorded clip, such as a two-letter sound for the mixer. Louder than the effects. */
 export async function playClip(path, delay = 0) {
     if (!ac || !level) return false;
-    if (!clips.has(path)) clips.set(path, fetch(path).then(r => r.arrayBuffer()).then(b => ac.decodeAudioData(b)).catch(() => null));
-    const buf = await clips.get(path);
-    if (!buf) return false;
+    if (ac.state !== "running") await Promise.race([ac.resume().catch(() => {}), new Promise(r => setTimeout(r, 400))]); // just being switched on
+    if (ac.state !== "running") return false;
+    const buf = await clip(path);
+    if (!buf || !ac) return false;
     const s = ac.createBufferSource(), g = ac.createGain();
     s.buffer = buf; g.gain.value = 1.1; // the clips are already evenly loud
     s.connect(g).connect(out);

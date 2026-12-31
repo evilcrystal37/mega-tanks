@@ -13,8 +13,8 @@ import { T, CREATURE_TOP, MACHINE_W, MACHINE_H } from "./art.js";
 import { blockIcon, drawIcon, eraserIcon, handIcon, treasureIcon, unitIcon } from "./art.js";
 import { UNITS, UNIT, isUnit, HABITAT_HINT, fitsHabitat } from "./units.js";
 import { Store, V1Maps } from "./store.js";
-import { playClip, playEffects, setVolume, setWindLevel, unlockSound } from "./sound.js";
-import { clipPath } from "./phonics.js";
+import { listenForTaps, playClip, playEffects, sayWords, setVolume, setWindLevel, soundRuns, unlockSound } from "./sound.js";
+import { WordDeck, clipPath } from "./phonics.js";
 import { MonsterBook } from "./book.js";
 import { deviceFor, setupFullscreen, setupTouch } from "./touch.js";
 
@@ -25,6 +25,8 @@ const renderer = new Renderer(view, settings);
 /** On the home server V2 lives under /v2/, next to Mega Tanks (V1). Online it is alone at the top, with no V1 and no server. */
 const hasV1 = location.pathname.startsWith("/v2");
 const newSeed = () => Math.floor(Math.random() * 2 ** 31);
+
+const deck = new WordDeck(Store.wordDeck(), d => Store.saveWordDeck(d)); // the mixer's words, dealt evenly from game to game
 
 let screen = "title";  // title | build | play
 let touch = null;      // the stick and buttons on a phone or tablet (touch.js)
@@ -105,7 +107,7 @@ function resumeBuild() {
 function startPlay(world, name = "") {
     keepDraft();
     source = { ...snapshot(world), name };
-    game = new Game(new World(world.cells, world.units, world.ground, world.tall), { seed: newSeed(), settings });
+    game = new Game(new World(world.cells, world.units, world.ground, world.tall), { seed: newSeed(), settings, deck });
     setScreen("play");
     if (game.player.absent) game.say("Watch them fight! Arrows move the view.");
     else if (game.battle) game.say("Fight the bad guys!");
@@ -324,13 +326,20 @@ function playErase(ev) {
 }
 
 /** Say something out loud with the browser's voice. */
+let speaking = null;
 function speak(text, pitch = 1, delay = 0) {
-    if (!settings.sound || !window.speechSynthesis) return;
+    if (!settings.sound) return;
+    if (navigator.maxTouchPoints > 0) { sayWords(text, { pitch, delay }); return; } // a phone's or tablet's own voice would stop the game's sound (voice.js)
+    if (!window.speechSynthesis) return;
     const say = new SpeechSynthesisUtterance(text);
     say.volume = settings.volume / 100;
     say.rate = 0.95;
     say.pitch = pitch;
-    const go = () => { speechSynthesis.cancel(); speechSynthesis.speak(say); };
+    speaking = say; // kept: some browsers go silent when the words are forgotten half way
+    const go = () => {
+        if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); // only then: on an iPhone a needless cancel swallows the next words
+        speechSynthesis.speak(say);
+    };
     if (delay) setTimeout(go, delay * 1000); else go();
 }
 
@@ -686,13 +695,14 @@ let coin = null; // { letters } while a coin is dragged
 let coinKey = "";
 
 /** The coins the mixer asks for, in the play tool strip. */
+const coinClass = letters => `coin${{ 3: " three", 4: " four" }[letters.length] ?? ""}`;
 function updateCoins() {
     const m = game?.mixer, list = screen === "play" && m && !(m.mixT > 0) && !(m.alarmT > 0) ? m.coins : []; // hidden while the alarm rings, back shuffled after
     const key = list.join();
     if (key === coinKey) return;
     coinKey = key;
     $("coins").replaceChildren(...list.map(k => {
-        const b = el("button", { type: "button", className: k.length > 2 ? "coin three" : "coin", textContent: k });
+        const b = el("button", { type: "button", className: coinClass(k), textContent: k });
         b.dataset.coin = k;
         b.setAttribute("aria-label", `Coin ${k}`);
         b.addEventListener("pointerdown", ev => { if (ev.button === 0) { ev.preventDefault(); unlockSound(); startCoin(ev, k); } });
@@ -704,7 +714,7 @@ function updateCoins() {
 function startCoin(ev, letters) {
     coin = { letters };
     const icon = $("drag-icon");
-    icon.replaceChildren(el("span", { className: letters.length > 2 ? "coin three" : "coin", textContent: letters }));
+    icon.replaceChildren(el("span", { className: coinClass(letters), textContent: letters }));
     icon.classList.add("on");
     moveCoin(ev);
 }
@@ -1244,6 +1254,7 @@ book = new MonsterBook({
     ding: () => playEffects([{ t: "book" }]),
     onOpen: open => { if (open) { paused = true; keys.clear(); if (holding) letGo(); } else if (!menuName && screen !== "title") paused = false; },
 });
+listenForTaps();
 touch = setupTouch($("stage"), { ride: () => { if (active() && screen === "play") toggleRide(); }, menu: showTitle, unlock: unlockSound });
 setupFullscreen($("stage"), { unlock: unlockSound, onHelp: open => { if (screen === "play" && !menuName) paused = open; } });
 applySettings();
@@ -1251,4 +1262,4 @@ showTitle();
 requestAnimationFrame(t => { lastT = t; frame(t); });
 
 // For tests and for tinkering in the browser console.
-window.v2 = { W, H, book, get touch() { return touch; }, applySettings, get game() { return game; }, get landing() { return landing; }, get screen() { return screen; }, get paused() { return paused; }, get selected() { return selected; }, get cursor() { return cursor; }, UNIT, settings, preset(name) { applyPreset(settings, name); settingsChanged(); }, showTab, renderer, BLOCKS, AIR, openMenu, heard, Renderer };
+window.v2 = { W, H, book, soundRuns, get touch() { return touch; }, applySettings, get game() { return game; }, get landing() { return landing; }, get screen() { return screen; }, get paused() { return paused; }, get selected() { return selected; }, get cursor() { return cursor; }, UNIT, settings, preset(name) { applyPreset(settings, name); settingsChanged(); }, showTab, renderer, BLOCKS, AIR, openMenu, heard, Renderer };

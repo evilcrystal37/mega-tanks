@@ -166,8 +166,11 @@ so the whole screen is the world.
   Each is outlined in its mood's colour and shaded, so it stands out on any ground, and the air round it fits:
   static round a weird one, flies buzzing round a creepy one, smoke and embers over a scary one, fog at
   a tall one's feet. Creepy walkers stoop, with arms hanging to the ground and a head tipped over.
-  Click a funnel to take a creature back out. The 50 sounds are digraphs (two letters, one sound) and common
-  short word endings.
+  Click a funnel to take a creature back out. The mixer asks for 100 real three-letter words that cover the
+  sounds of English (`WORDS_3` in `phonics.js`). It deals them like a pack of cards (`WordDeck`): each comes once
+  before any comes again, also from one game to the next, and the other coins are dealt evenly too. Two settings,
+  both off, mix in 50 four-letter words (FROG, SHIP... `WORDS_4`) or the 50 two-letter sounds (digraphs and common
+  short word endings).
 - **Monster weapons**: every mixed monster and legend carries a weapon (`frontend/v2/weapons.js`, drawn by
   `weaponArt.js`). A weapon is an element (fire, lava, ice, snow, lightning, water, bubbles, acid, rock, wind,
   sunlight, gold coins, candy, stars, hearts, rainbow, music, bees, ghosts, shadow, bones, webs, bombs, leaves,
@@ -256,6 +259,10 @@ so the whole screen is the world.
   thinks in two halves, by turns. In 3D all moving things share a few big picture sheets drawn in one go
   (`cards3d.js`): zombies in the same pose share one picture, a crowd repaints its pictures in turn, and nothing
   off the screen is drawn. When a block comes or goes only that block is changed, not the whole world.
+- **Sound on phones**: an iPhone allows sound only from the end of a tap, and its own reading voice stops the
+  game's sound. So on a phone or tablet names are said from recorded words (`voice.js`, `sounds/words/`, made by
+  `node tests/v2/make-words.mjs` on a Mac; run it after adding a creature, block, treasure or weapon), a made-up
+  name from the pieces it was mashed from, and `sound.js` starts the sound again whenever something stopped it.
 - **Online**: `netlify.toml` publishes `frontend/v2` as plain files on Netlify, with no build and no server. Online
   there is no Mega Tanks (V1): its link and its maps are hidden. Worlds, settings and the Monster Book are kept in
   each browser, so every device and every address has its own.

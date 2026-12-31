@@ -28,6 +28,10 @@ export const Store = {
     submitScore(score) { if (score <= Store.best) return false; best = score; write({ best: score }); return true; },
 
 
+    /** Which words the mixer dealt already (phonics.js WordDeck). */
+    wordDeck() { return read().deck ?? null; },
+    saveWordDeck(deck) { return write({ deck }); },
+
     /** The Monster Book's pages (see bookPages.js). */
     book() { const b = read().book; return Array.isArray(b) ? b : []; },
     saveBook(pages) { return write({ book: pages }); },

@@ -4,7 +4,7 @@
  * the point between its feet.
  */
 import { AIR, B, BLOCKS, PALETTE, isBlock, isMixer, onePerMap, canStack, STACK_MAX } from "./blocks.js";
-import { makeCoins, randomSound } from "./phonics.js";
+import { WordDeck, makeCoins, randomSound } from "./phonics.js";
 import { TREASURES, TREASURE } from "./treasures.js";
 import { legendFor } from "./legends.js";
 import { PLANS, mixGenes } from "./genes.js";
@@ -67,9 +67,11 @@ export class Game {
      * mode "build": time stands still for enemies and the player flies.
      * mode "play":  the full game.
      * demo: no player; used behind the title screen.
+     * deck: the words the mixer deals (phonics.js).
      * settings: see settings.js. Kept by reference, so changes work at once.
      */
-    constructor(world, { mode = "play", seed = 1, demo = false, settings = DEFAULTS } = {}) {
+    constructor(world, { mode = "play", seed = 1, demo = false, settings = DEFAULTS, deck = new WordDeck() } = {}) {
+        this.deck = deck; // which words the mixer asked for already, kept from game to game
         this.cfg = settings;
         this.world = world;
         this.mode = mode;
@@ -486,8 +488,8 @@ export class Game {
         const n = m.slots.length - 1, w = m.need === 2 ? 16 : 12, gap = (40 - m.need * w) / (m.need + 1); // the funnel's middle, as art.js draws it
         this.emit("feed", { x: m.x - 1.5 + (4 + gap + n * (w + gap) + w / 2) / 16, y: m.y + 0.5 - 68 / 16 + 0.4, from, kind: e.kind, type: e.type, team: e.team });
         if (m.slots.length === m.need) {
-            m.sound = randomSound(this.rng, this.cfg.twoLetterSounds);
-            m.coins = makeCoins(m.sound, this.rng);
+            m.sound = randomSound(this.rng, { two: this.cfg.twoLetterSounds, four: this.cfg.fourLetterWords }, this.deck);
+            m.coins = makeCoins(m.sound, this.rng, 5, this.deck);
             this.emit("mixer-sound", { letters: m.sound });
         }
     }
@@ -1724,7 +1726,7 @@ export class Game {
 }
 
 /** A creature's or zombie's name, health and speed, for mixing. */
-function partInfo(p) {
+export function partInfo(p) {
     if (p.kind === "block") { // a block part: tough as the block, slow and heavy
         const d = BLOCKS[p.type];
         return { name: d.name.replace(/ (wall|block|floor|turret)$/i, ""), hp: clamp(d.hp ?? 30, 25, 300), speed: 1.8 };
@@ -1925,7 +1927,7 @@ export function mutantLook(parts, rng, evil = false) {
     return look;
 }
 
-const MOOD_WORDS = { cute: ["Fluffy", "Cuddly", "Sweet", "Snuggly", "Bubbly"], weird: ["Wobbly", "Grinning", "Staring", "Stretchy", "Odd"], shiny: ["Shiny", "Golden", "Sparkly", "Glittery", "Diamond"], candy: ["Candy", "Sugar", "Lollipop", "Yummy", "Jelly"], silly: ["Silly", "Goofy", "Wacky", "Funny", "Giggly"], slimy: ["Slimy", "Gooey", "Drippy", "Sticky", "Squishy"], starry: ["Starry", "Cosmic", "Galaxy", "Moon", "Comet"], robot: ["Robo", "Mecha", "Turbo", "Metal", "Rusty"], spooky: ["Spooky", "Haunted", "Ghostly", "Midnight", "Boo"], random: ["Crazy", "Jumbled", "Wild", "Zany"], creepy: ["Smiling", "Hollow", "Whispering", "Crooked", "Pale"], scary: ["Dread", "Fang", "Doom", "Night", "Gloom"], tall: ["The Long", "The Tall", "The Thin", "The Far"] };
+export const MOOD_WORDS = { cute: ["Fluffy", "Cuddly", "Sweet", "Snuggly", "Bubbly"], weird: ["Wobbly", "Grinning", "Staring", "Stretchy", "Odd"], shiny: ["Shiny", "Golden", "Sparkly", "Glittery", "Diamond"], candy: ["Candy", "Sugar", "Lollipop", "Yummy", "Jelly"], silly: ["Silly", "Goofy", "Wacky", "Funny", "Giggly"], slimy: ["Slimy", "Gooey", "Drippy", "Sticky", "Squishy"], starry: ["Starry", "Cosmic", "Galaxy", "Moon", "Comet"], robot: ["Robo", "Mecha", "Turbo", "Metal", "Rusty"], spooky: ["Spooky", "Haunted", "Ghostly", "Midnight", "Boo"], random: ["Crazy", "Jumbled", "Wild", "Zany"], creepy: ["Smiling", "Hollow", "Whispering", "Crooked", "Pale"], scary: ["Dread", "Fang", "Doom", "Night", "Gloom"], tall: ["The Long", "The Tall", "The Thin", "The Far"] };
 
 /**
  * Health adds up, speed is the average, it hits like its strongest part, and

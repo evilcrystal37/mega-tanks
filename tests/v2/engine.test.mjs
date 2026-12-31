@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { AIR, B, BLOCKS, PALETTE, GROUPS } from "../../frontend/v2/blocks.js";
 import { World, W, H, generateWorld, pathField, serialize, deserialize, worldFromV1, makeRng } from "../../frontend/v2/world.js";
 import { Game, ZOMBIES, dist, mutantStats, mutantName, HOLE_REACH, MOODS, PLANS, FORMS, TALL_HEADS, TALL_BUILDS, TALL_LEGS, TALL_TONES } from "../../frontend/v2/engine.js";
-import { SOUNDS, makeCoins, clipPath, randomSound } from "../../frontend/v2/phonics.js";
+import { SOUNDS, WORDS_3, WORDS_4, WordDeck, makeCoins, clipPath, randomSound, soundPool } from "../../frontend/v2/phonics.js";
 import { TREASURE, TREASURES } from "../../frontend/v2/treasures.js";
 import { LEGENDS, legendFor } from "../../frontend/v2/legends.js";
 import { CREATURE_GENES } from "../../frontend/v2/genes.js";
@@ -1327,12 +1327,13 @@ test("a mixed monster: health adds up, it flies if its top part flies, and its n
     assert.equal(mutantName(["Verity", "Cow"]), "Vecow");
 });
 
-test("the 150 mixer sounds: 50 of two letters and 100 real three-letter words, all different, each with a clip; coins never repeat a sound", () => {
-    assert.equal(SOUNDS.length, 150);
-    assert.equal(new Set(SOUNDS.map(s => s.letters)).size, 150);
-    assert.equal(SOUNDS.filter(s => s.letters.length === 3).length, 100);
+test("the 200 mixer sounds: 50 of two letters and real words, 100 of three letters and 50 of four, all different, each with a clip; coins never repeat a sound", () => {
+    assert.equal(SOUNDS.length, 200);
+    assert.equal(new Set(SOUNDS.map(s => s.letters)).size, 200);
+    assert.equal(WORDS_3.length, 100); assert.equal(WORDS_4.length, 50);
+    assert.ok(WORDS_3.every(w => w.length === 3) && WORDS_4.every(w => w.length === 4));
     for (const s of SOUNDS) {
-        assert.match(s.letters, /^[a-z]{2,3}$/);
+        assert.match(s.letters, /^[a-z]{2,4}$/);
         assert.ok(existsSync(new URL(`../../frontend/v2/${clipPath(s.letters)}`, import.meta.url)), `clip for ${s.letters}`);
     }
     let r = 7;
@@ -1343,12 +1344,18 @@ test("the 150 mixer sounds: 50 of two letters and 100 real three-letter words, a
         assert.ok(coins.every(k => k.length === s.letters.length), "all coins as long as the answer, so length gives nothing away");
         assert.equal(coins.filter(k => k === s.letters).length, 1);
         assert.equal(new Set(coins.map(k => SOUNDS.find(x => x.letters === k).like ?? k)).size, 5);
-        for (const k of coins) if (k !== s.letters) assert.ok(![...k].some(ch => s.letters.includes(ch)), `${k} shares no letter with ${s.letters}`);
+        for (const k of coins) if (k !== s.letters) {
+            const same = new Set([...k].filter(ch => s.letters.includes(ch))).size;
+            assert.ok(s.letters.length < 4 ? same === 0 : same < 2 && k[0] !== s.letters[0], `${k} is easy to tell from ${s.letters}`);
+        }
     }
+    // The words cover the sounds: every letter that starts a short word, and each vowel in the middle often enough.
+    for (const ch of "abcdefghijklmnoprstvwyz") assert.ok(WORDS_3.some(w => w[0] === ch), `a word that starts with ${ch}`);
+    for (const v of "aeiou") assert.ok(WORDS_3.filter(w => w[1] === v).length >= 9, `enough words with a short ${v}`);
     for (const s of SOUNDS) assert.match(s.word, /^[a-z]+$/, "every sound has a word that goes with it");
     // Two-letter sounds are cut from real recordings; three-letter ones are real words, each its own recording.
     const two = SOUNDS.filter(s => s.letters.length === 2);
-    for (const s of SOUNDS.filter(s => s.letters.length === 3)) assert.equal(s.word, s.letters, `${s.letters} is a real word`);
+    for (const s of SOUNDS.filter(s => s.letters.length >= 3)) assert.equal(s.word, s.letters, `${s.letters} is a real word`);
     for (const s of SOUNDS) assert.ok(existsSync(new URL(`./recordings/${s.word}.ogg`, import.meta.url)), `a real recording of "${s.word}"`);
     const cuts = JSON.parse(readFileSync(new URL("./recordings/cuts.json", import.meta.url), "utf8"));
     for (const s of two) assert.ok(cuts[s.word] && cuts[s.word].to > cuts[s.word].from, `where the sound is in "${s.word}"`);
@@ -1623,14 +1630,39 @@ test("fire burns, ice slows, lightning jumps, hearts mend friends", () => {
     assert.ok(p);
 });
 
-test("the mixer asks only for three-letter words, unless the two-letter sounds setting is on", () => {
+test("the mixer deals its words like cards: all once before any again, none soon again, also from game to game; four letters only when switched on", () => {
     let r = 5;
     const rand = () => ((r = (r * 16807) % 2147483647) / 2147483647);
-    assert.equal(DEFAULTS.twoLetterSounds, false, "off by default");
-    const off = Array.from({ length: 400 }, () => randomSound(rand)), on = Array.from({ length: 400 }, () => randomSound(rand, true));
-    assert.ok(off.every(k => k.length === 3), "off: words only");
-    assert.ok(on.some(k => k.length === 2) && on.some(k => k.length === 3), "on: both");
-    assert.ok(new Set(off).size > 80, "plenty of different words come up");
+    assert.ok(DEFAULTS.twoLetterSounds === false && DEFAULTS.fourLetterWords === false && START.fourLetterWords === false, "both off by default");
+    let kept = null, deck = new WordDeck(null, d => { kept = JSON.stringify(d); });
+    const heard = [], coins = {};
+    for (let i = 0; i < 1000; i++) {
+        if (i % 7 === 0) deck = new WordDeck(JSON.parse(kept), d => { kept = JSON.stringify(d); }); // a new game: it goes on where it was
+        const w = randomSound(rand, {}, deck);
+        heard.push(w);
+        for (const c of makeCoins(w, rand, 5, deck)) coins[c] = (coins[c] ?? 0) + 1;
+    }
+    assert.ok(heard.every(w => WORDS_3.includes(w)), "three-letter words only");
+    for (let k = 0; k < 10; k++) assert.equal(new Set(heard.slice(k * 100, k * 100 + 100)).size, 100, "each of the hundred once a round");
+    for (let i = 0; i < heard.length; i++) assert.ok(!heard.slice(Math.max(0, i - 18), i).includes(heard[i]), `${heard[i]} came again too soon`);
+    assert.notEqual(heard.slice(0, 100).join(), heard.slice(100, 200).join(), "in another order each round");
+    const seen = WORDS_3.map(w => coins[w]);
+    assert.ok(Math.max(...seen) < 2 * Math.min(...seen), `on the coins evenly too: ${Math.min(...seen)} to ${Math.max(...seen)}`);
+    // Switched on, the four-letter words are mixed in from the start, not all at once.
+    const mixed = Array.from({ length: 150 }, () => randomSound(rand, { four: true }, deck)), fours = mixed.slice(0, 60).filter(w => w.length === 4).length;
+    assert.equal(new Set(mixed).size, 150, "all 150 once");
+    assert.ok(fours > 8 && fours < 35, `about a third of them: ${fours} of 60`);
+    const two = Array.from({ length: 150 }, () => randomSound(rand, { two: true }, deck));
+    assert.ok(two.some(k => k.length === 2) && two.some(k => k.length === 3) && !two.some(k => k.length === 4));
+    // Broken or old saves do no harm.
+    for (const bad of [null, 5, "x", {}, { asked: 3, last: 7 }, { asked: { cat: "many" }, last: [1, 2] }]) assert.ok(WORDS_3.includes(randomSound(rand, {}, new WordDeck(bad))));
+    // In a game the setting decides.
+    for (const four of [false, true]) {
+        const g = quiet({ fourLetterWords: four });
+        assert.equal(g.cfg.fourLetterWords, four);
+        const asked = soundPool({ two: g.cfg.twoLetterSounds, four: g.cfg.fourLetterWords });
+        assert.equal(asked.length, four ? 150 : 100);
+    }
 });
 
 test("walls can be built up: the same wall block again goes on top, up to 4 high", () => {

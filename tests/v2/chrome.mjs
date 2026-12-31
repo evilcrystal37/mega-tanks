@@ -21,7 +21,7 @@ export async function startServer() {
     const venv = join(root, ".venv/bin/python");
     const child = spawn(existsSync(venv) ? venv : "python3", ["-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", String(port)], { cwd: root, stdio: "ignore" });
     const url = `http://127.0.0.1:${port}`;
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < 1800; i++) { // up to 90 seconds: a virus scanner can hold Python up
         if (child.exitCode !== null) throw new Error("the server stopped");
         if (await fetch(url).then(r => r.ok, () => false)) return { url, stop: async () => { child.kill(); await ended(child); } };
         await sleep(50);

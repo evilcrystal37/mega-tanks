@@ -104,6 +104,7 @@ body.can-grab #view { cursor: grab; }
 @keyframes coins-in { from { transform: translateY(20px); opacity: 0; } }
 #drag-icon .coin { margin: -5px 0 0 -5px; }
 #coins .coin.three, #drag-icon .coin.three { font-size: 21px; letter-spacing: -0.5px; } /* three letters still fit inside */
+#coins .coin.four, #drag-icon .coin.four { font-size: 16px; letter-spacing: -0.5px; }
 #build-tools { display: flex; flex-direction: column; gap: 4px; }
 #build-tools input { padding: 2px 6px; font-size: 15px; }
 #build-tools button { padding: 1px 4px; font-size: 14px; }
@@ -289,6 +290,8 @@ body.touch.has-full #hud { padding-right: calc((126px + env(safe-area-inset-righ
 [data-device="phone"] { --stick: 120px; --big: 78px; --small: 56px; }
 [data-device="phone"] #book .book { width: min(92vw, 150vh); }
 [data-device="phone"] #coins .coin { width: 54px; height: 54px; font-size: 23px; }
+[data-device="phone"] #coins .coin.three { font-size: 19px; }
+[data-device="phone"] #coins .coin.four { font-size: 14px; }
 [data-device="tablet"] { --stick: 170px; --big: 110px; --small: 80px; }
 #rotate { position: fixed; inset: 0; z-index: 50; place-content: center; gap: 18px; padding: 30px; text-align: center; background: var(--bark-deep); font: 18px/1.6 var(--loud); color: var(--sun); }
 #rotate b { font-size: 64px; line-height: 1; }

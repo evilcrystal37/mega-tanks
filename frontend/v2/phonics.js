@@ -4,9 +4,10 @@
  * Most are two letters that make one clear sound: digraphs (sh, ee, ar...) and
  * the most common short word endings (at, in, up...). For these the mixer says
  * only the sound, three times, slowly and clearly ("shhh... shhh... shhh"),
- * never a whole word. The rest are real three-letter words (cat, dog, sun...):
- * for these it says the word, three times. The child finds the coin with those
- * letters on it.
+ * never a whole word. The rest are real words of three letters (cat, dog,
+ * zoo...) or four (frog, ship...): for these it says the word, three times. The
+ * child finds the coin with those letters on it. Two-letter sounds and
+ * four-letter words are only asked for when their settings are on.
  *
  * letters  what the coin shows
  * say      what the Mac voice is given to make the sound. Spelled so that it says
@@ -19,6 +20,29 @@
  * like     a group name: sounds in the same group sound the same, so they are
  *          never offered together (no "ai" coin when the answer is "ay")
  */
+const list = text => text.trim().split(/\s+/);
+
+/**
+ * The three-letter words. About a hundred, picked to cover the sounds of
+ * English: every consonant that starts a short word, the five short vowels,
+ * and the long and odd ones (zoo, bee, she, fly, day, boy, cow, car, her,
+ * saw, ear, ice).
+ */
+export const WORDS_3 = list(`
+    ant bag bat bed bib box boy bug bus cab can cap car cat cow cup dad day dig dog
+    dot egg fig fin fog fox fur gas gum ham hat hen her hop hot hug jam jog kid kit
+    leg lid lip log man map mix mom mop mud net nut out pan pen pet pie pig pin pot
+    pup rag rat red rib run sad saw sea sit six sun tap ten top van wax web wet wig
+    win yes zap zip zoo bee key she fly jar owl ear toy toe oil pea ice shy cry arm
+`);
+/** The four-letter words, for the "Four-letter words" setting: starts and ends of two sounds (frog, hand), sh, ch, th, ck, ng, and long vowels. */
+export const WORDS_4 = list(`
+    fish shop chin duck sock kick ring king song moth bath frog flag seed slug snap
+    snow spot stop star step swim drum crab grin tree hand sand tent nest lamp jump
+    milk gift wolf bird fork corn boat goat rain nail feet moon book ball door cake
+    bike kite
+`);
+
 export const SOUNDS = [
     // Two letters, one sound
     { letters: "sh", say: "shhhh", word: "ship" },
@@ -72,57 +96,8 @@ export const SOUNDS = [
     { letters: "et", say: "ett", word: "wet" },
     { letters: "ed", say: "ed", word: "bed" },
     { letters: "eg", say: "egg", word: "egg" },
-    // Three-letter words (a real recording of each): the coin shows the word and the mixer says it
-    { letters: "ant", say: "ant", word: "ant" }, { letters: "bag", say: "bag", word: "bag" },
-    { letters: "bat", say: "bat", word: "bat" }, { letters: "bed", say: "bed", word: "bed" },
-    { letters: "bib", say: "bib", word: "bib" }, { letters: "bin", say: "bin", word: "bin" },
-    { letters: "box", say: "box", word: "box" }, { letters: "boy", say: "boy", word: "boy" },
-    { letters: "bud", say: "bud", word: "bud" }, { letters: "bug", say: "bug", word: "bug" },
-    { letters: "bus", say: "bus", word: "bus" }, { letters: "cab", say: "cab", word: "cab" },
-    { letters: "can", say: "can", word: "can" }, { letters: "cap", say: "cap", word: "cap" },
-    { letters: "car", say: "car", word: "car" }, { letters: "cat", say: "cat", word: "cat" },
-    { letters: "cot", say: "cot", word: "cot" }, { letters: "cow", say: "cow", word: "cow" },
-    { letters: "cup", say: "cup", word: "cup" }, { letters: "cut", say: "cut", word: "cut" },
-    { letters: "dad", say: "dad", word: "dad" }, { letters: "day", say: "day", word: "day" },
-    { letters: "dig", say: "dig", word: "dig" }, { letters: "dog", say: "dog", word: "dog" },
-    { letters: "dot", say: "dot", word: "dot" }, { letters: "egg", say: "egg", word: "egg" },
-    { letters: "fat", say: "fat", word: "fat" }, { letters: "fig", say: "fig", word: "fig" },
-    { letters: "fin", say: "fin", word: "fin" }, { letters: "fog", say: "fog", word: "fog" },
-    { letters: "fox", say: "fox", word: "fox" }, { letters: "fur", say: "fur", word: "fur" },
-    { letters: "gas", say: "gas", word: "gas" }, { letters: "gum", say: "gum", word: "gum" },
-    { letters: "ham", say: "ham", word: "ham" }, { letters: "hat", say: "hat", word: "hat" },
-    { letters: "hen", say: "hen", word: "hen" }, { letters: "her", say: "her", word: "her" },
-    { letters: "hog", say: "hog", word: "hog" }, { letters: "hop", say: "hop", word: "hop" },
-    { letters: "hot", say: "hot", word: "hot" }, { letters: "hug", say: "hug", word: "hug" },
-    { letters: "hut", say: "hut", word: "hut" }, { letters: "jam", say: "jam", word: "jam" },
-    { letters: "jog", say: "jog", word: "jog" }, { letters: "kid", say: "kid", word: "kid" },
-    { letters: "kit", say: "kit", word: "kit" }, { letters: "lap", say: "lap", word: "lap" },
-    { letters: "leg", say: "leg", word: "leg" }, { letters: "lid", say: "lid", word: "lid" },
-    { letters: "lip", say: "lip", word: "lip" }, { letters: "log", say: "log", word: "log" },
-    { letters: "mad", say: "mad", word: "mad" }, { letters: "man", say: "man", word: "man" },
-    { letters: "map", say: "map", word: "map" }, { letters: "mat", say: "mat", word: "mat" },
-    { letters: "mix", say: "mix", word: "mix" }, { letters: "mom", say: "mom", word: "mom" },
-    { letters: "mop", say: "mop", word: "mop" }, { letters: "mud", say: "mud", word: "mud" },
-    { letters: "net", say: "net", word: "net" }, { letters: "nod", say: "nod", word: "nod" },
-    { letters: "nut", say: "nut", word: "nut" }, { letters: "out", say: "out", word: "out" },
-    { letters: "pan", say: "pan", word: "pan" }, { letters: "pen", say: "pen", word: "pen" },
-    { letters: "pet", say: "pet", word: "pet" }, { letters: "pie", say: "pie", word: "pie" },
-    { letters: "pig", say: "pig", word: "pig" }, { letters: "pin", say: "pin", word: "pin" },
-    { letters: "pot", say: "pot", word: "pot" }, { letters: "pup", say: "pup", word: "pup" },
-    { letters: "rag", say: "rag", word: "rag" }, { letters: "rat", say: "rat", word: "rat" },
-    { letters: "red", say: "red", word: "red" }, { letters: "rib", say: "rib", word: "rib" },
-    { letters: "rob", say: "rob", word: "rob" }, { letters: "run", say: "run", word: "run" },
-    { letters: "sad", say: "sad", word: "sad" }, { letters: "saw", say: "saw", word: "saw" },
-    { letters: "sea", say: "sea", word: "sea" }, { letters: "sit", say: "sit", word: "sit" },
-    { letters: "six", say: "six", word: "six" }, { letters: "sob", say: "sob", word: "sob" },
-    { letters: "sum", say: "sum", word: "sum" }, { letters: "sun", say: "sun", word: "sun" },
-    { letters: "tap", say: "tap", word: "tap" }, { letters: "ten", say: "ten", word: "ten" },
-    { letters: "tin", say: "tin", word: "tin" }, { letters: "top", say: "top", word: "top" },
-    { letters: "van", say: "van", word: "van" }, { letters: "wax", say: "wax", word: "wax" },
-    { letters: "web", say: "web", word: "web" }, { letters: "wet", say: "wet", word: "wet" },
-    { letters: "wig", say: "wig", word: "wig" }, { letters: "win", say: "win", word: "win" },
-    { letters: "yes", say: "yes", word: "yes" }, { letters: "yet", say: "yet", word: "yet" },
-    { letters: "zap", say: "zap", word: "zap" }, { letters: "zip", say: "zip", word: "zip" },
+    // Whole words: the coin shows the word and the mixer says it.
+    ...[...WORDS_3, ...WORDS_4].map(w => ({ letters: w, say: w, word: w })),
 ];
 
 /** The clip for a sound, served next to this file. */
@@ -131,31 +106,67 @@ export const clipPath = letters => `sounds/${letters}.m4a`;
 const group = s => s.like ?? s.letters;
 
 /**
+ * Deals words like a shuffled pack of cards: every word comes once before any
+ * comes again, and never soon after itself, also from one game to the next.
+ * The other coins on offer are dealt evenly too. `state` is what is kept
+ * between games ({ key, asked, shown, last }), and `save` is called when it changes.
+ */
+export class WordDeck {
+    constructor(state = null, save = () => {}) {
+        const counts = o => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => k.length < 9 && Number.isFinite(v)));
+        this.key = String(state?.key ?? ""); this.asked = counts(state?.asked); this.shown = counts(state?.shown);
+        this.last = Array.isArray(state?.last) ? state.last.filter(w => typeof w === "string").slice(-40) : [];
+        this.save = save;
+    }
+
+    /** One of `words` by chance, from those dealt least, and not one of the last few. */
+    next(rand, words, key = "") {
+        if (this.key !== key) { this.key = key; this.asked = {}; } // other words are in play: shuffle them all together
+        const least = Math.min(...words.map(w => this.asked[w] ?? 0)), left = words.filter(w => (this.asked[w] ?? 0) === least);
+        const rest = this.last.slice(-Math.min(20, Math.floor(words.length / 3))), fresh = left.filter(w => !rest.includes(w)), from = fresh.length ? fresh : left;
+        const w = from[Math.floor(rand() * from.length)];
+        this.asked[w] = (this.asked[w] ?? 0) + 1;
+        this.last = [...this.last, w].slice(-40);
+        this.save({ key: this.key, asked: this.asked, shown: this.shown, last: this.last });
+        return w;
+    }
+
+    /** Those of `sounds` that were on the coins least so far. */
+    rarest(sounds) {
+        const n = s => this.shown[s.letters] ?? 0, least = Math.min(...sounds.map(n));
+        return sounds.filter(s => n(s) === least);
+    }
+    show(coins) { for (const w of coins) this.shown[w] = (this.shown[w] ?? 0) + 1; this.save({ key: this.key, asked: this.asked, shown: this.shown, last: this.last }); }
+}
+
+/**
  * Five coins for one sound: the right one and four others, in a random order.
  * All have as many letters as the right one, so the length gives nothing away.
  * The others share no letter with the right one and do not sound like it, so
  * the choice is easy to see as well as to hear ("at" never sits next to "ap").
- * `rand` returns 0..1.
+ * Four-letter words use up more of the alphabet: there, when too few are left,
+ * one letter may be the same, but never the first. `rand` returns 0..1.
  */
-export function makeCoins(answer, rand, n = 5) {
+export function makeCoins(answer, rand, n = 5, deck = null) {
     const right = SOUNDS.find(s => s.letters === answer);
-    const shares = s => [...s.letters].some(ch => right.letters.includes(ch));
-    const pool = SOUNDS.filter(s => s.letters.length === right.letters.length && group(s) !== group(right) && !shares(s));
+    const same = s => new Set([...s.letters].filter(ch => right.letters.includes(ch))).size;
     const wrong = [];
-    while (wrong.length < n - 1 && pool.length) {
-        const s = pool.splice(Math.floor(rand() * pool.length), 1)[0];
-        if (!wrong.some(w => group(w) === group(s))) wrong.push(s);
+    for (let allow = 0; allow < 3 && wrong.length < n - 1; allow++) {
+        let pool = SOUNDS.filter(s => s.letters.length === right.letters.length && group(s) !== group(right) && same(s) === allow && (!allow || s.letters[0] !== right.letters[0]));
+        while (wrong.length < n - 1 && pool.length) {
+            const from = deck ? deck.rarest(pool) : pool, s = from[Math.floor(rand() * from.length)];
+            pool = pool.filter(o => o !== s);
+            if (!wrong.some(w => group(w) === group(s))) wrong.push(s);
+        }
     }
     const coins = [right, ...wrong].map(s => s.letters);
     for (let i = coins.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [coins[i], coins[j]] = [coins[j], coins[i]]; }
+    deck?.show(coins);
     return coins;
 }
 
-/**
- * A sound for the mixer to ask for: a three-letter word, or, with
- * `twoLetters` on (the "Two-letter sounds" setting), any sound from the list.
- */
-export function randomSound(rand, twoLetters = false) {
-    const pool = twoLetters ? SOUNDS : SOUNDS.filter(s => s.letters.length === 3);
-    return pool[Math.floor(rand() * pool.length)].letters;
-}
+/** What the mixer may ask for: the three-letter words, and with the settings on also two-letter sounds and four-letter words. */
+export const soundPool = ({ two = false, four = false } = {}) => [...WORDS_3, ...(four ? WORDS_4 : []), ...(two ? SOUNDS.filter(s => s.letters.length === 2).map(s => s.letters) : [])];
+
+/** The next sound for the mixer to ask for. */
+export const randomSound = (rand, opts = {}, deck = new WordDeck()) => deck.next(rand, soundPool(opts), `${opts.two ? 2 : ""}3${opts.four ? 4 : ""}`);
