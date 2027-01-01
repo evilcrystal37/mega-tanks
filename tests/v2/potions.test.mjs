@@ -5,10 +5,11 @@ import { AIR, B, BLOCKS, PALETTE } from "../../frontend/v2/blocks.js";
 import { World, W, H, makeRng } from "../../frontend/v2/world.js";
 import { Game, SPELL_WAIT, mutantStats } from "../../frontend/v2/engine.js";
 import { DEFAULTS } from "../../frontend/v2/settings.js";
+import { soundPool } from "../../frontend/v2/phonics.js";
 import { UNITS } from "../../frontend/v2/units.js";
 import { spawnCreature } from "../../frontend/v2/creatures.js";
 import { addPage, cleanPages, neededBy, pageOf } from "../../frontend/v2/bookPages.js";
-import { INGREDIENTS, clash, ingredientInfo, ingredientKey, isSuper, makeDna, matchRecipe, monsterKey, spellRight, withRecipes } from "../../frontend/v2/potions.js";
+import { INGREDIENTS, clash, ingredientInfo, ingredientKey, isSuper, makeDna, matchRecipe, monsterKey, spellLetters, withRecipes } from "../../frontend/v2/potions.js";
 
 const DT = 1 / 60, COW = { kind: "creature", type: "cow" }, TNT = { kind: "block", type: B.TNT };
 const run = (g, s) => { for (let i = 0; i < Math.round(s / DT); i++) { g.player.hp = 20; g.step(DT); } };
@@ -96,6 +97,13 @@ test("a recipe is the same on every computer, and stays the same as the book gro
 
 test("monsters from before potions get a recipe too, all different, and broken ones are made again", () => {
     const old = Array.from({ length: 300 }, (_, i) => fake(i)), pages = withRecipes(old);
+    for (const n of [3, 4, 5]) assert.ok(pages.filter(p => p.recipe.length === n).length > 70, `many of ${n}`);
+    // The first version gave them all five ingredients: those are made again, the right ones stay.
+    const five = pages.findIndex(p => p.recipe.length === 3);
+    assert.equal(cleanPages([{ ...pages[five], recipe: [...pages[five].recipe, "b:1", "b:2"] }])[0].recipe, null);
+    assert.deepEqual(cleanPages(pages), pages);
+    const fresh = withRecipes(children(300, makeRng(8)));
+    assert.deepEqual(cleanPages(fresh), fresh);
     for (let i = 0; i < 300; i++) for (let j = i + 1; j < 300; j++) assert.ok(!clash(pages[i].recipe, pages[j].recipe) && !clash(pages[j].recipe, pages[i].recipe));
     assert.equal(cleanPages([{ ...pages[0], recipe: ["b:9", "junk", "b:3"] }])[0].recipe, null);
     assert.deepEqual(cleanPages(JSON.parse(JSON.stringify(pages)))[7].recipe, pages[7].recipe, "kept when saved");
@@ -117,7 +125,7 @@ test("the right ingredients and the right spell bring back the very same monster
         }
         assert.match(p.word, /^[a-z]{3,4}$/, "it says a word of three or four letters");
         assert.ok(!g.castSpell("zzz") && !g.castSpell("") && p.word, "a wrong word does nothing");
-        assert.ok(g.castSpell(` ${p.word.toUpperCase()} `));
+        assert.ok(g.castSpell(p.word));
         g.creatures = g.creatures.filter(e => !e.gone);
         run(g, 2);
         const back = g.creatures.find(e => e.type === "mutant");
@@ -213,8 +221,25 @@ test("the mixer and the portal side by side: the nearer one gets what is dropped
     assert.deepEqual(between(p.x + 1.7), [false, true]);
 });
 
-test("a word that sounds the same counts as right", () => {
-    assert.ok(spellRight("SEE", "sea") && spellRight("sea", "sea") && !spellRight("se", "sea") && !spellRight("dog", "cat"));
+test("the portal asks only for what is ticked for it", () => {
+    const [page] = withRecipes([mixed(2).page]);
+    for (const portalWords of [[2], [3], [4], [2, 4], [2, 3, 4]]) {
+        const { g, p } = kitchen([page]), said = new Set();
+        g.cfg.portalWords = portalWords; g.cfg.mixerWords = [3];
+        for (let i = 0; i < 40; i++) { p.word = null; p.slots = []; p.keys = []; page.recipe.forEach(k => add(g, k)); said.add(p.word.length); }
+        assert.deepEqual([...said].sort(), portalWords);
+    }
+});
+
+test("7 or 8 letters fly for a spell: the word's own, and others that are not in it", () => {
+    const rng = makeRng(4), sizes = new Set();
+    for (const word of soundPool([2, 3, 4])) for (let i = 0; i < 20; i++) {
+        const left = spellLetters(word, rng);
+        sizes.add(left.length);
+        for (const ch of word) { const at = left.indexOf(ch); assert.ok(at >= 0, word); left.splice(at, 1); }
+        assert.ok(left.every(ch => /^[a-z]$/.test(ch) && !word.includes(ch)) && new Set(left).size === left.length, `${word}: ${left}`);
+    }
+    assert.deepEqual([...sizes].sort(), [7, 8]);
     assert.equal(matchRecipe(["b:1"], [{ recipe: ["b:1", "b:2", "b:3"] }]), "part");
     assert.ok(mutantStats([COW, TNT], makeRng(1)).look.plan);
 });

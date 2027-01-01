@@ -115,7 +115,7 @@ so the whole screen is the world.
   down. Drop creatures or blocks (a tree, TNT, a wall...) into the mixer. When it is full, its speaker says a
   real three-letter word three times, slowly and clearly ("cat... cat... cat"; 100 words: CAT, DOG, SUN, FOX, HEN,
   MAP, WEB, ZIP...), and five gold coins appear next to the hand, in big capital letters, all three-letter words.
-  The setting *Mixer: two-letter sounds too* (Game, off by default) also lets it ask for two-letter sounds (SH, EE,
+  The *Words* page of the settings can also let it ask for two-letter sounds (SH, EE,
   AT...), said three times on their own, never with their word. The wrong coins share no letter with
   the right one and never sound alike. Click the speaker to hear it again. A wrong coin sets off a red alarm: the machine shakes and its
   siren spins for 2 seconds, then the coins come back shuffled and it says the sound again. After a second wrong
@@ -168,9 +168,10 @@ so the whole screen is the world.
   a tall one's feet. Creepy walkers stoop, with arms hanging to the ground and a head tipped over.
   Click a funnel to take a creature back out. The mixer asks for 100 real three-letter words that cover the
   sounds of English (`WORDS_3` in `phonics.js`). It deals them like a pack of cards (`WordDeck`): each comes once
-  before any comes again, also from one game to the next, and the other coins are dealt evenly too. Two settings,
-  both off, mix in 50 four-letter words (FROG, SHIP... `WORDS_4`) or the 50 two-letter sounds (digraphs and common
-  short word endings).
+  before any comes again, also from one game to the next, and the other coins are dealt evenly too. The *Words*
+  page of the settings has a row of boxes for the Mixer and one for the Potion Portal: 2 letters (50 sounds: digraphs and
+  common short word endings), 3 letters, 4 letters (50 words: FROG, SHIP... `WORDS_4`). Tick any of them for each
+  machine, at least one; the ticked ones are mixed. At first both have only 3. Presets leave them.
 - **Potion Portal**: a glass jar that brings a mixed monster back. It is the *Potion* button in the tools row and in
   the play toolbox; one fits on a map. Every mixed monster in the Monster Book has a potion recipe on its right page: 3
   to 5 things in order, each a block, a creature or a zombie (good or bad ones of a sort are the same). Look it up in
@@ -178,10 +179,11 @@ so the whole screen is the world.
   that order. Each one changes the colour of the liquid and shows above the jar with a green tick. What does not come
   next in any recipe of the book is not taken and goes back to its place, so nothing can be made by guessing that was
   never in the book. A click on the jar's neck gives the last thing back. After the last one the jar boils, smokes in
-  all colours and says a real word of three or four letters. Write it in the box (the speaker says it again): the right
-  word works at once, a wrong one does nothing, and a word that sounds the same (SEE for SEA) counts. Out comes the very
-  same monster: name, side, looks, size and weapon. There is no hurry while the typing cursor
-  or the mouse is in the box; only when the player leaves it for 15 seconds does the jar throw everything out again.
+  all colours and says a real word, of three letters unless the *Words* settings say otherwise. A panel opens where 7 or 8 letters fly
+  slowly about: the word's own, mixed with random others. Click them in the right order (the speaker says the word
+  again); a wrong letter only shakes. With the last one out comes the very same monster: name, side, looks, size and
+  weapon. There is no hurry at the panel; only when the player leaves it (the mouse goes off it, a click elsewhere, or
+  the hero walks) for 15 seconds does the jar throw everything out again.
   About 1 in 20 mixed monsters is *super legendary*: twice as tough, gold stars fly round it, and the last thing its
   potion needs is another mixed monster from the book, which has to be made first. A page that another potion needs
   cannot be taken out; one that is taken out still counts as seen, so its potion keeps working.
@@ -189,7 +191,7 @@ so the whole screen is the world.
   side and which of their many children it is. The recipe is that number, scrambled so that no two numbers meet, and
   written with the 125 ingredients for digits. Two monsters can so never share a recipe, on any computer. The first
   ingredient alone tells how long a recipe is, so none is ever the start of another. Monsters saved before potions get a
-  recipe worked out from their looks, checked against the rest of the book. The list of ingredients must never change.
+  recipe worked out from their looks, a third of them each length, checked against the rest of the book. The list of ingredients must never change.
 - **Monster weapons**: every mixed monster and legend carries a weapon (`frontend/v2/weapons.js`, drawn by
   `weaponArt.js`). A weapon is an element (fire, lava, ice, snow, lightning, water, bubbles, acid, rock, wind,
   sunlight, gold coins, candy, stars, hearts, rainbow, music, bees, ghosts, shadow, bones, webs, bombs, leaves,
@@ -282,7 +284,8 @@ so the whole screen is the world.
 - **Sound on phones**: an iPhone allows sound only from the end of a tap, and its own reading voice stops the
   game's sound. So on a phone or tablet names are said from recorded words (`voice.js`, `sounds/words/`, made by
   `node tests/v2/make-words.mjs` on a Mac; run it after adding a creature, block, treasure or weapon), a made-up
-  name from the pieces it was mashed from, and `sound.js` starts the sound again whenever something stopped it.
+  name from the pieces it was mashed from, and `sound.js` starts the sound again whenever something stopped it. On a
+  computer the browser's voice says the names; when it hangs (0.7 seconds without a sound) the recorded words take over.
 - **Online**: `netlify.toml` publishes `frontend/v2` as plain files on Netlify, with no build and no server. Online
   there is no Mega Tanks (V1): its link and its maps are hidden. Worlds, settings and the Monster Book are kept in
   each browser, so every device and every address has its own.

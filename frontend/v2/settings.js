@@ -9,6 +9,10 @@ const times = (key, label, hint, max = 3, min = 0.1) => ({ key, label, hint, typ
 const number = (key, label, def, min, max, step, unit, hint) => ({ key, label, hint, type: "range", min, max, step, def, unit });
 const yes = (key, label, def, hint) => ({ key, label, hint, type: "toggle", def });
 const pick = (key, label, def, options, hint) => ({ key, label, hint, type: "choice", def, options });
+/** Boxes to tick, any of them but at least one. The value is the list of the ticked ones. */
+const ticks = (key, label, def, options, hint) => ({ key, label, hint, type: "ticks", def: Object.freeze(def), options });
+/** How many letters a word or sound may have, with examples. */
+const LETTERS = [[2, "2 letters", "sh, ee, at"], [3, "3 letters", "cat, dog"], [4, "4 letters", "frog, moon"]];
 const head = label => ({ type: "head", label });
 
 export const SECTIONS = [
@@ -21,8 +25,10 @@ export const SECTIONS = [
         yes("unlimitedLives", "Unlimited lives", false),
         number("lives", "Lives", 3, 1, 10, 1, "", "Used from the next game on."),
         times("drops", "Hearts and treats dropped", "", 5, 0),
-        yes("twoLetterSounds", "Mixer: two-letter sounds too", false, "Off: the Monster Mixer asks only for three-letter words (CAT, DOG). On: also sounds like SH, EE, AT."),
-        yes("fourLetterWords", "Mixer: four-letter words too", false, "Off: only three-letter words. On: also words like FROG, FISH, MOON, mixed in."),
+    ] },
+    { id: "words", title: "Words", items: [
+        ticks("mixerWords", "Monster Mixer", [3], LETTERS, "What it says, to find the coin for. Tick one or more: they are mixed."),
+        ticks("portalWords", "Potion Portal", [3], LETTERS, "What it says, to spell with the flying letters. Tick one or more."),
     ] },
     { id: "you", title: "Hero", items: [
         yes("autoFight", "Hero fights on his own", false, "Walk and build. He attacks whatever is close."),
@@ -115,7 +121,7 @@ export const DEFAULTS = Object.freeze({ ...Object.fromEntries(ITEMS.map(i => [i.
  * presets is still DEFAULTS.
  */
 export const START = Object.freeze({
-    nightsToWin: 20, endless: true, dayLen: 180, nightLen: 10, firstDay: 180, unlimitedLives: true, lives: 3, drops: 1, twoLetterSounds: false, fourLetterWords: false,
+    nightsToWin: 20, endless: true, dayLen: 180, nightLen: 10, firstDay: 180, unlimitedLives: true, lives: 3, drops: 1, mixerWords: Object.freeze([3]), portalWords: Object.freeze([3]),
     autoFight: true, oneButton: false, safe: false, trapsHurt: true, hearts: 10, speed: 1, swordPower: 1, bowPower: 1, attackSpeed: 1, heal: 1,
     zombies: true, zCount: 1, zMax: 60, zSpeed: 1, zPower: 1, zHealth: 1, zBreak: 1, zDay: true, zBurn: true,
     z_shambler: true, z_runner: true, z_spitter: true, z_brute: true,
@@ -128,8 +134,8 @@ export const START = Object.freeze({
     showMap: false, showScore: true, banners: true, marks: true, bars: true, bits: true, shake: true, flashes: true, sound: true, volume: 50,
 });
 
-/** Presets set the rules, how dark nights are, and whether the score shows. The rest of Screen stays. */
-const RULE_KEYS = SECTIONS.filter(s => s.id !== "screen").flatMap(s => s.items).filter(i => i.key).map(i => i.key).concat("nightDark", "showScore");
+/** Presets set the rules, how dark nights are, and whether the score shows. The rest of Screen stays, and so do the Words: how far a child reads is not how hard the game is. */
+const RULE_KEYS = SECTIONS.filter(s => s.id !== "screen" && s.id !== "words").flatMap(s => s.items).filter(i => i.key).map(i => i.key).concat("nightDark", "showScore");
 
 export const PRESETS = {
     kid: { name: "Little kid", set: {
@@ -164,6 +170,7 @@ export const matchPreset = s => Object.keys(PRESETS).find(n => RULE_KEYS.every(k
 export function cleanValue(key, v) {
     const i = BY_KEY.get(key);
     if (i.type === "toggle") return typeof v === "boolean" ? v : i.def;
+    if (i.type === "ticks") { const on = Array.isArray(v) ? i.options.map(([o]) => o).filter(o => v.includes(o)) : []; return on.length ? on : [...i.def]; }
     if (i.type === "choice") return i.options.some(([o]) => o === v) ? v : i.def;
     if (typeof v !== "number" || !Number.isFinite(v)) return i.def;
     return Math.round(Math.max(i.min, Math.min(i.max, v)) * 100) / 100;
@@ -173,6 +180,8 @@ export function cleanValue(key, v) {
 export function cleanSettings(raw) {
     const s = { ...DEFAULTS, ...START, hidden: [] };
     if (raw && typeof raw === "object") for (const k of BY_KEY.keys()) if (k in raw) s[k] = cleanValue(k, raw[k]);
+    // Saved before the Words page: the Mixer had a switch for two-letter sounds and one for four-letter words.
+    if (raw && typeof raw === "object" && !("mixerWords" in raw)) s.mixerWords = [...(raw.twoLetterSounds === true ? [2] : []), 3, ...(raw.fourLetterWords === true ? [4] : [])];
     const ids = (v, def) => Array.isArray(v) ? [...new Set(v)].filter(i => PALETTE.includes(i)) : [...def];
     s.hidden = ids(raw?.hidden, []);
     if (s.hidden.length >= PALETTE.length) s.hidden = []; // something must be left to build with

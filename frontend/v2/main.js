@@ -16,6 +16,7 @@ import { Store, V1Maps } from "./store.js";
 import { listenForTaps, playClip, playEffects, sayWords, setVolume, setWindLevel, soundRuns, unlockSound } from "./sound.js";
 import { WordDeck, clipPath } from "./phonics.js";
 import { MonsterBook } from "./book.js";
+import { spellLetters } from "./potions.js";
 import { deviceFor, setupFullscreen, setupTouch } from "./touch.js";
 
 const $ = id => document.getElementById(id);
@@ -298,7 +299,7 @@ function pageBlocks(id = tab) {
 function makeTools() {
     $("tools").replaceChildren(...TOOL_ROW.map(id => {
         const name = SHORT[id] ?? TOOLS[id].name;
-        const b = el("button", { type: "button", className: "tool", title: info(id).name, onclick: () => pick(id) }, icon(id), el("span", { textContent: name }));
+        const b = el("button", { type: "button", className: "tool", title: info(id).name, onclick: ev => { if (!isBlock(id) || !ev.detail) pick(id); } }, icon(id), el("span", { textContent: name })); // a block was picked on the press already
         b.dataset.tool = id;
         b.setAttribute("aria-label", info(id).name);
         if (isBlock(id)) b.addEventListener("pointerdown", ev => { if (ev.button === 0) { ev.preventDefault(); pick(id); startDrag(ev, id); } }); // drag it out like a block
@@ -328,12 +329,17 @@ function playErase(ev) {
     return !!cell && game.eraseAt(cell.x + 0.5, cell.y + 0.5, drawnHeight);
 }
 
-/** Say something out loud with the browser's voice. */
-let speaking = null;
+/**
+ * Say something out loud with the browser's voice. Now and then that voice hangs or drops the words without a
+ * sound, often until the browser is started again. When it has not begun after VOICE_WAIT, the recorded words say
+ * it instead, and everything after it.
+ */
+const VOICE_WAIT = 700;
+let speaking = null, voiceStuck = false;
 function speak(text, pitch = 1, delay = 0) {
     if (!settings.sound) return;
     if (navigator.maxTouchPoints > 0) { sayWords(text, { pitch, delay }); return; } // a phone's or tablet's own voice would stop the game's sound (voice.js)
-    if (!window.speechSynthesis) return;
+    if (!window.speechSynthesis || voiceStuck) { sayWords(text, { pitch, delay }); return; }
     const say = new SpeechSynthesisUtterance(text);
     say.volume = settings.volume / 100;
     say.rate = 0.95;
@@ -341,7 +347,15 @@ function speak(text, pitch = 1, delay = 0) {
     speaking = say; // kept: some browsers go silent when the words are forgotten half way
     const go = () => {
         if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); // only then: on an iPhone a needless cancel swallows the next words
+        let begun = false;
+        say.onstart = () => { begun = true; };
         speechSynthesis.speak(say);
+        setTimeout(() => {
+            if (begun || speaking !== say || document.hidden) return; // it talks, or something newer is to be said
+            voiceStuck = true;
+            speechSynthesis.cancel();
+            sayWords(text, { pitch });
+        }, VOICE_WAIT);
     };
     if (delay) setTimeout(go, delay * 1000); else go();
 }
@@ -383,7 +397,7 @@ function showTab(id) {
         b.setAttribute("aria-label", info(id).name);
         b.dataset.block = id;
         b.addEventListener("pointerdown", ev => { if (ev.button === 0) { ev.preventDefault(); pick(id); startDrag(ev, id); } });
-        b.addEventListener("click", () => { pick(id); b.blur(); });
+        b.addEventListener("click", ev => { if (!ev.detail) pick(id); b.blur(); }); // a mouse or a finger picked it on the press; a second time would cut its name off
         slots.set(id, b);
         const here = isUnit(id) ? (UNIT[id].legend ? "Legends" : UNIT[id].section) : null;
         if (!here || here === section) return [b];
@@ -802,50 +816,93 @@ function potionClick(ev) {
     if (!w || !m.slots.length) return false;
     const a = Renderer.machineAt(m);
     if (w.x * T < a.x || w.x * T > a.x + MACHINE_W || w.y * T < a.y - 14 || w.y * T > a.y + MACHINE_H) return false;
-    if (m.word) { saySpell(); focusSpell(); return true; }
+    if (m.word) { saySpell(); atSpell = true; return true; }
     return w.y * T < a.y + 26 && !(m.brewT > 0) && !!game.unstir();
 }
 
-const spellBox = $("spell"), spellInput = $("spell-word");
-let spellFor = null; // the word the box was opened for
-function focusSpell() { keys.clear(); spellInput.focus({ preventScroll: true }); }
-/** The box to write the spell in: there while the portal waits for its word. */
-function updateSpell() {
+const spellBox = $("spell"), spellSky = $("spell-sky");
+let flying = null; // the spell's letters: { word, n: how many are right so far, tiles: [{ el, letter, x, y, vx, vy }] }
+let atSpell = true; // is the player busy with the spell? Only when not, the time runs
+
+/** New letters for the word, spread over the sky, each drifting its own way. */
+function makeLetters(word) {
+    const letters = spellLetters(word, Math.random), cols = Math.ceil(letters.length / 2);
+    const tiles = letters.map((letter, i) => {
+        const way = Math.random() * Math.PI * 2, b = el("button", { type: "button", className: "letter", textContent: letter, ariaLabel: `Letter ${letter}` });
+        const t = { el: b, letter, x: (i % cols + 0.5) / cols, y: i < cols ? 0.27 : 0.73, vx: Math.cos(way), vy: Math.sin(way), fresh: true };
+        b.style.setProperty("--hue", Math.round(i * 360 / letters.length));
+        b.addEventListener("pointerdown", ev => { if (ev.button === 0) { ev.preventDefault(); unlockSound(); pickLetter(t); } }); // on the press: it flies, and may be gone when the finger lifts
+        b.addEventListener("click", ev => { if (!ev.detail) pickLetter(t); }); // Enter or Space on it
+        return t;
+    });
+    flying = { word, n: 0, tiles, doneT: 0 };
+    atSpell = true;
+    spellSky.replaceChildren(...tiles.map(t => t.el));
+    $("spell-slots").replaceChildren(...[...word].map(() => el("span")));
+}
+
+/** A click on a letter: the next one of the word goes into its place; any other only shakes its head. */
+function pickLetter(t) {
+    if (!flying || t.gone || flying.n >= flying.word.length) return;
+    if (t.letter !== flying.word[flying.n]) { t.el.animate?.([{ rotate: "0deg" }, { rotate: "-14deg" }, { rotate: "14deg" }, { rotate: "0deg" }], { duration: 260 }); return; }
+    t.gone = true;
+    t.el.remove();
+    const slot = $("spell-slots").children[flying.n++];
+    slot.textContent = t.letter;
+    slot.className = "full";
+    playEffects([{ t: "coin" }]);
+    if (flying.n === flying.word.length) flying.doneT = 0.45; // a moment to see the whole word
+}
+
+const LETTER_SPEED = 26; // pixels a second
+/** The letters drift slowly, turn back at the edges, and make room for each other. */
+function flyLetters(dt) {
+    const w = spellSky.clientWidth, h = spellSky.clientHeight, tiles = flying.tiles.filter(t => !t.gone), r = (tiles[0]?.el.offsetWidth ?? 56) / 2;
+    const speed = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : LETTER_SPEED;
+    for (const t of tiles) {
+        if (t.fresh) { t.fresh = false; t.x *= w; t.y *= h; }
+        for (const o of tiles) {
+            const dx = t.x - o.x, dy = t.y - o.y, d = Math.hypot(dx, dy) || 1;
+            if (o === t || d > r * 2.15) continue;
+            t.vx += dx / d * dt * 5; t.vy += dy / d * dt * 5;
+            if (d < r * 2.05) { const k = (r * 2.05 - d) / 2 / d; t.x += dx * k; t.y += dy * k; o.x -= dx * k; o.y -= dy * k; } // never on top of each other
+        }
+        const n = Math.hypot(t.vx, t.vy) || 1;
+        t.vx /= n; t.vy /= n;
+        t.x += t.vx * speed * dt; t.y += t.vy * speed * dt;
+        if (t.x < r || t.x > w - r) { t.vx = Math.abs(t.vx) * (t.x < r ? 1 : -1); t.x = Math.max(r, Math.min(w - r, t.x)); }
+        if (t.y < r || t.y > h - r) { t.vy = Math.abs(t.vy) * (t.y < r ? 1 : -1); t.y = Math.max(r, Math.min(h - r, t.y)); }
+        t.el.style.transform = `translate(${t.x - r}px, ${t.y - r}px)`;
+    }
+}
+
+/** The panel with the flying letters: there while the portal waits for its word. */
+function updateSpell(dt) {
     const word = (screen === "play" && active() && game.potion?.word) || null;
-    if (word !== spellFor) {
-        const again = word && word === spellBox.dataset.last; // only hidden for a moment, by the book
-        spellFor = word;
+    if (word && flying?.word !== word) makeLetters(word);
+    if (!!word !== spellBox.classList.contains("on")) {
         spellBox.classList.toggle("on", !!word);
-        if (word) {
-            if (!again) spellInput.value = "";
-            spellBox.dataset.last = word;
-            spellBox.classList.toggle("low", !document.body.classList.contains("touch") && game.potion.y * T - MACHINE_H < renderer.cam.y); // the jar is high on the screen: the box goes below it (not under a phone's keyboard)
-            spellInput.maxLength = word.length;
-            spellInput.placeholder = "_".repeat(word.length); // how many letters to write
-            focusSpell();
-        } else if (document.activeElement && spellBox.contains(document.activeElement)) document.activeElement.blur();
+        if (word) spellBox.classList.toggle("low", game.potion.y * T - MACHINE_H < renderer.cam.y); // the jar is high on the screen: the panel goes below it
     }
     if (!word) return;
-    // No hurry while the player is at the box: the wait only runs once the typing cursor and the mouse have both left it.
-    const here = spellBox.contains(document.activeElement) || spellBox.matches(":hover");
-    if (here) game.keepWarm();
-    spellBox.classList.toggle("waiting", !here);
+    flyLetters(dt);
+    if (flying.doneT > 0 && (flying.doneT -= dt) <= 0) { game.castSpell(flying.word); return; }
+    // No hurry while the player is at the spell: the time runs only after the mouse left the panel, a click elsewhere, or walking off.
+    if (game.input.x || game.input.y) atSpell = false;
+    if (atSpell || flying.doneT > 0) game.keepWarm();
+    spellBox.classList.toggle("waiting", !atSpell);
     $("spell-bar").style.transform = `scaleX(${Math.max(0, game.potion.idleT / SPELL_WAIT)})`;
 }
-spellInput.addEventListener("input", () => {
-    const text = spellInput.value.replace(/[^a-z]/gi, "");
-    if (text !== spellInput.value) spellInput.value = text;
-    game.keepWarm();
-    game.castSpell(text); // the right word works at once; anything else does nothing
-});
-spellBox.addEventListener("submit", ev => ev.preventDefault());
-$("spell-say").onclick = () => { unlockSound(); saySpell(); focusSpell(); };
+spellBox.addEventListener("pointerenter", () => { atSpell = true; });
+spellBox.addEventListener("pointerleave", ev => { if (ev.pointerType !== "touch") atSpell = false; }); // a finger leaves with every tap
+window.addEventListener("pointerdown", ev => { atSpell = spellBox.contains(ev.target); }, true);
+$("spell-say").onclick = () => { unlockSound(); saySpell(); };
 
 /** What the portal did this frame, heard and told. */
 function hearPotion(fx) {
     for (const f of fx) {
         if (f.t === "potion-add") { $("banner").classList.remove("show"); bannerT = 0; } // it fits: an old "not that one" goes
-        else if (f.t === "potion-ready") { spellBox.dataset.last = ""; saySpell(0.7); }
+        else if (f.t === "potion-ready") { makeLetters(f.word); saySpell(0.7); }
         else if (f.t === "potion-no") banner(!f.known ? "Keep a mixed monster in your Monster Book first!" : f.first ? "No recipe starts with that. Look in your Monster Book!" : "That does not come next. Look in your Monster Book!", "bad");
         else if (f.t === "potion-cold") banner("The potion went cold! Start again.", "bad");
     }
@@ -1054,8 +1111,7 @@ const HELD = new Set([...Object.keys(MOVE), "Space", "KeyX", "KeyF", "KeyC", "Ke
 window.addEventListener("keydown", ev => {
     unlockSound();
     if (ev.target instanceof HTMLInputElement && ev.target.type !== "range") {
-        if (ev.target === spellInput && ev.repeat && ev.key.length === 1) ev.preventDefault(); // a walking key still held down does not write
-        if (ev.code === "Escape" || (ev.code === "Enter" && ev.target !== spellInput)) ev.target.blur();
+        if (ev.code === "Enter" || ev.code === "Escape") ev.target.blur();
         return;
     }
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
@@ -1316,7 +1372,7 @@ function frame(now) {
     document.body.classList.toggle("can-grab", !!hover);
     if (game?.mixer) game.mixer.hint = mixerHint();
     if (game?.potion) game.potion.hint = potionHint();
-    updateSpell();
+    updateSpell(dt);
     touch.show({ playing: screen === "play" && active() && !paused, canRide: screen === "play" && !!game?.rideTarget?.(), riding: !!game?.player?.riding });
     try { renderer.draw(game, paused ? 0 : dt, { ghost, landing, hover, drift: screen === "title" }); }
     catch (err) { console.error(err); renderer.c.reset?.(); } // one bad frame is dropped; the next starts clean instead of the screen staying blank

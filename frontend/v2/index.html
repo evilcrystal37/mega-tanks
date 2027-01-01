@@ -44,14 +44,15 @@
       </div>
       <div id="coins" aria-label="Coins"></div>
     </div>
-    <form id="spell" aria-label="Cast the spell" autocomplete="off">
-      <label for="spell-word">Cast the spell! Write what you hear</label>
+    <div id="spell" role="group" aria-label="Cast the spell">
+      <b>Cast the spell!</b>
       <div class="spell-row">
         <button id="spell-say" type="button" title="Hear the word again" aria-label="Hear the word again">🔊</button>
-        <input id="spell-word" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" inputmode="text" enterkeyhint="done" />
+        <div id="spell-slots" aria-live="polite"></div>
       </div>
+      <div id="spell-sky"></div>
       <span class="spell-time"><i id="spell-bar"></i></span>
-    </form>
+    </div>
     <div id="drag-icon" aria-hidden="true"></div>
   </main>
 

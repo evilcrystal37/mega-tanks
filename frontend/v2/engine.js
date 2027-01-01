@@ -4,8 +4,8 @@
  * the point between its feet.
  */
 import { AIR, B, BLOCKS, PALETTE, isBlock, isMixer, onePerMap, canStack, STACK_MAX } from "./blocks.js";
-import { WordDeck, makeCoins, randomSound, soundPool } from "./phonics.js";
-import { dnaRng, ingredientKey, isSuper, makeDna, matchRecipe, spellRight } from "./potions.js";
+import { WordDeck, makeCoins, randomSound } from "./phonics.js";
+import { dnaRng, ingredientKey, isSuper, makeDna, matchRecipe } from "./potions.js";
 import { TREASURES, TREASURE } from "./treasures.js";
 import { legendFor } from "./legends.js";
 import { PLANS, mixGenes } from "./genes.js";
@@ -44,7 +44,7 @@ export const TREASURE_CHANCE = { mutant: 0.5, alive: 0.03, object: 0 };
 export const HOLE_TUG = 0.45, HOLE_FLIGHT = 0.9;
 /** Wrong coins before the mixer spits everything out, seconds its alarm rings, and how often a mixed monster is evil. */
 export const WRONG_LIMIT = 2, ALARM_TIME = 2, EVIL_CHANCE = 0.35;
-/** Seconds the potion portal waits for the spell once the player has left the box, and how long it boils over before the monster comes out. */
+/** Seconds the potion portal waits for the spell once the player has left the spell panel, and how long it boils over before the monster comes out. */
 export const SPELL_WAIT = 15, BREW_TIME = 1.8;
 /** Seconds the mixer shakes before the monster comes out. */
 const MIX_TIME = 2.4;
@@ -502,7 +502,7 @@ export class Game {
         const n = m.slots.length - 1, w = m.need === 2 ? 16 : 12, gap = (40 - m.need * w) / (m.need + 1); // the funnel's middle, as art.js draws it
         this.emit("feed", { x: m.x - 1.5 + (4 + gap + n * (w + gap) + w / 2) / 16, y: m.y + 0.5 - 68 / 16 + 0.4, from, kind: e.kind, type: e.type, team: e.team });
         if (m.slots.length === m.need) {
-            m.sound = randomSound(this.rng, { two: this.cfg.twoLetterSounds, four: this.cfg.fourLetterWords }, this.deck);
+            m.sound = randomSound(this.rng, this.cfg.mixerWords, this.deck);
             m.coins = makeCoins(m.sound, this.rng, 5, this.deck);
             this.emit("mixer-sound", { letters: m.sound });
         }
@@ -793,8 +793,8 @@ export class Game {
     // A glass jar that brings a mixed monster back. Its recipe is in the
     // Monster Book: 3 to 5 ingredients, dropped in one by one, in order. What
     // does not come next in any recipe is pushed back out. After the last one
-    // it boils and says a word; written right, out comes that very monster. If
-    // the player leaves the spell box for SPELL_WAIT seconds it throws everything out again.
+    // it boils and says a word; spelled right, out comes that very monster. If
+    // the player leaves the spell panel for SPELL_WAIT seconds it throws everything out again.
 
     /** Keep the machines in step with the map. */
     findMachines() { this.findMixer(); this.findPotion(); }
@@ -843,7 +843,7 @@ export class Game {
         this.emit("potion-add", { x: p.x, y: p.y, n: keys.length });
         if (fit !== "part") {
             p.page = fit;
-            p.word = this.spellDeck.next(this.rng, soundPool({ four: true }));
+            p.word = randomSound(this.rng, this.cfg.portalWords, this.spellDeck);
             p.idleT = SPELL_WAIT;
             this.emit("potion-ready", { x: p.x, y: p.y, word: p.word });
         }
@@ -858,13 +858,13 @@ export class Game {
         return this.putBack(p.slots.pop(), p);
     }
 
-    /** The player is at the spell box, or listens to the word again: the wait starts over. */
+    /** The player is at the spell panel, or listens to the word again: the wait starts over. */
     keepWarm() { if (this.potion?.word) this.potion.idleT = SPELL_WAIT; }
 
-    /** The word is written. Only the right one does something. */
+    /** The word is put together. Only the right one does something. */
     castSpell(text) {
         const p = this.potion;
-        if (!p?.word || !spellRight(text, p.word)) return false;
+        if (!p?.word || text !== p.word) return false;
         p.word = null;
         p.brewT = BREW_TIME;
         this.emit("potion-cast", { x: p.x, y: p.y });

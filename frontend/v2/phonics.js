@@ -6,8 +6,8 @@
  * only the sound, three times, slowly and clearly ("shhh... shhh... shhh"),
  * never a whole word. The rest are real words of three letters (cat, dog,
  * zoo...) or four (frog, ship...): for these it says the word, three times. The
- * child finds the coin with those letters on it. Two-letter sounds and
- * four-letter words are only asked for when their settings are on.
+ * child finds the coin with those letters on it. The Words page of the settings
+ * says which of them the Mixer and the Potion Portal ask for.
  *
  * letters  what the coin shows
  * say      what the Mac voice is given to make the sound. Spelled so that it says
@@ -35,7 +35,7 @@ export const WORDS_3 = list(`
     pup rag rat red rib run sad saw sea sit six sun tap ten top van wax web wet wig
     win yes zap zip zoo bee key she fly jar owl ear toy toe oil pea ice shy cry arm
 `);
-/** The four-letter words, for the "Four-letter words" setting: starts and ends of two sounds (frog, hand), sh, ch, th, ck, ng, and long vowels. */
+/** The four-letter words: starts and ends of two sounds (frog, hand), sh, ch, th, ck, ng, and long vowels. */
 export const WORDS_4 = list(`
     fish shop chin duck sock kick ring king song moth bath frog flag seed slug snap
     snow spot stop star step swim drum crab grin tree hand sand tent nest lamp jump
@@ -165,8 +165,8 @@ export function makeCoins(answer, rand, n = 5, deck = null) {
     return coins;
 }
 
-/** What the mixer may ask for: the three-letter words, and with the settings on also two-letter sounds and four-letter words. */
-export const soundPool = ({ two = false, four = false } = {}) => [...WORDS_3, ...(four ? WORDS_4 : []), ...(two ? SOUNDS.filter(s => s.letters.length === 2).map(s => s.letters) : [])];
+/** What a machine may ask for: everything with one of these numbers of letters. Two are sounds (sh, ee), three and four are words. */
+export const soundPool = (letters = [3]) => SOUNDS.filter(s => letters.includes(s.letters.length)).map(s => s.letters);
 
-/** The next sound for the mixer to ask for. */
-export const randomSound = (rand, opts = {}, deck = new WordDeck()) => deck.next(rand, soundPool(opts), `${opts.two ? 2 : ""}3${opts.four ? 4 : ""}`);
+/** The next sound or word for a machine to ask for. */
+export const randomSound = (rand, letters = [3], deck = new WordDeck()) => deck.next(rand, soundPool(letters), [...letters].sort().join(""));

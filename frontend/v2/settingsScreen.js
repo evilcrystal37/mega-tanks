@@ -39,6 +39,25 @@ export function settingsScreen(settings, changed, back) {
             draw();
             return b;
         }
+        if (item.type === "ticks") {
+            const box = el("div", { className: "ticks", id: `set-${item.key}` });
+            box.setAttribute("role", "group");
+            box.setAttribute("aria-label", item.label);
+            const draw = () => { for (const b of box.children) b.setAttribute("aria-checked", String(settings[item.key].includes(Number(b.dataset.value)))); };
+            for (const [v, label, example] of item.options) {
+                const b = el("button", { type: "button", onclick: () => {
+                    const was = settings[item.key], now = was.includes(v) ? was.filter(o => o !== v) : [...was, v];
+                    if (!now.length) return; // the last one stays ticked
+                    settings[item.key] = cleanValue(item.key, now);
+                    draw(); touched();
+                } }, el("span", { textContent: label }), el("small", { textContent: example }));
+                b.setAttribute("role", "checkbox");
+                b.dataset.value = v;
+                box.append(b);
+            }
+            draw();
+            return box;
+        }
         if (item.type === "choice") {
             const box = el("div", { className: "choice" });
             for (const [v, label] of item.options) {
@@ -88,7 +107,7 @@ export function settingsScreen(settings, changed, back) {
             if (item.type === "head") return el("h3", { textContent: item.label });
             const text = el("div", { className: "what" }, el("span", { textContent: item.label }));
             if (item.hint) text.append(el("small", { textContent: item.hint }));
-            return item.type === "blocks" ? el("div", {}, text, blockPicker()) : el("div", { className: "setting" }, text, control(item));
+            return item.type === "blocks" ? el("div", {}, text, blockPicker()) : el("div", { className: item.type === "ticks" ? "setting wide" : "setting" }, text, control(item));
         }));
         page.scrollTop = 0;
     }

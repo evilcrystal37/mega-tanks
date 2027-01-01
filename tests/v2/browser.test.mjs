@@ -282,6 +282,40 @@ v2("a new player gets the simple game", async p => {
     assert.ok(await p.ev("v2.renderer.scale < 3"), "smaller than before");
 }, undefined, true);
 
+v2("picking a tile says its name once, and with the recorded words when the browser's own voice hangs", async p => {
+    await p.click(button("Build"));
+    await p.ev(`window.asked = [], window.plays = 0, v2.settings.sound = true, v2.showTab("Build"),
+        speechSynthesis.speak = u => { asked.push(u.text); if (!window.hang) u.onstart?.(); },
+        (start => { AudioBufferSourceNode.prototype.start = function (...a) { if (this.buffer.duration < 0.9 && this.buffer.duration > 0.1) plays++; return start.apply(this, a); }; })(AudioBufferSourceNode.prototype.start), 0`);
+    const at = await p.ev(`(() => { const r = ${slot(2)}.getBoundingClientRect(); return [r.x + 12, r.y + 12]; })()`);
+    await p.mouse("mouseMoved", at); await p.mouse("mousePressed", at, "left", 1); await sleep(800); await p.mouse("mouseReleased", at, "left", 0); // a slow click
+    await sleep(800);
+    assert.deepEqual(await p.ev("[asked, plays]"), [["Cobblestone"], 0], "once, in the browser's voice");
+    await p.ev("window.hang = true, 0");
+    await p.click(slot(3));
+    await p.until("plays === 1", 4000); // "Brick", recorded
+    await p.click(slot(4));
+    await p.until("plays === 2", 2000);
+    assert.deepEqual(await p.ev("asked"), ["Cobblestone", "Brick"], "the voice that hangs is not asked again");
+});
+
+v2("settings: the Words page has boxes to tick for the Mixer and the Potion Portal, each on its own", async p => {
+    await p.click(button("Build"));
+    await p.click("document.querySelector('#btn-settings')");
+    await p.click("document.querySelector('.tabs [data-tab=words]')");
+    const box = (key, n) => `document.querySelector('#set-${key} [data-value="${n}"]')`;
+    const now = () => p.ev("[v2.settings.mixerWords, v2.settings.portalWords].join(' / ')");
+    assert.equal(await now(), "3 / 3");
+    await p.click(box("mixerWords", 4)); await p.click(box("mixerWords", 2)); await p.click(box("portalWords", 4));
+    assert.equal(await now(), "2,3,4 / 3,4");
+    await p.click(box("portalWords", 4));
+    await p.click(box("portalWords", 3));
+    assert.equal(await now(), "2,3,4 / 3", "the last box stays ticked");
+    assert.equal(await p.ev(`${box("portalWords", 3)}.getAttribute("aria-checked") + ${box("portalWords", 4)}.getAttribute("aria-checked")`), "truefalse");
+    assert.deepEqual(await p.ev("(() => { const s = JSON.parse(localStorage.mega_zombies_v2).settings; return [s.mixerWords, s.portalWords]; })()"), [[2, 3, 4], [3]], "remembered");
+    await p.shot("settings-words");
+});
+
 v2("settings: every control works, applies at once and is remembered", async p => {
     await p.click(button("Build"));
     await p.click("document.querySelector('#btn-settings')");
@@ -356,7 +390,7 @@ v2("building with creatures: good guys, bad guys, a hero, then a battle", async 
     await p.ev("v2.game.world.restore(new Uint8Array(v2.game.world.cells.length), []), 0");
     assert.deepEqual(await p.ev("[...document.querySelectorAll('#block-tabs button')].map(b => b.title)"), ["Build", "Colors", "Nature", "Traps", "Magic", "Home", "Good guys", "Bad guys", "Animals"]);
     // Picking a creature shouts its name, deep for bad guys.
-    await p.ev("window.said = [], speechSynthesis.speak = u => said.push([u.text, Math.round(u.pitch * 10) / 10]), v2.settings.sound = true, 0");
+    await p.ev("window.said = [], speechSynthesis.speak = u => u.onstart?.() || said.push([u.text, Math.round(u.pitch * 10) / 10]), v2.settings.sound = true, 0");
     await p.ev("v2.showTab('bad')"); await p.click(slot("verity"));
     assert.deepEqual(await p.ev("said"), [["Verity!", 0.3]]);
     // Blocks and tools say their names too.
@@ -596,7 +630,7 @@ v2("a pinch on the touchpad zooms the map, not the page", async p => {
 v2("the hand moves creatures; in a game it feeds the Monster Mixer, which wants the right sound coin", async p => {
     await p.click(button("Build"));
     await p.ev("v2.game.world.restore(new Uint8Array(v2.game.world.cells.length), []), 0");
-    await p.ev("window.said = [], speechSynthesis.speak = u => said.push(u.text), v2.settings.sound = true, 0");
+    await p.ev("window.said = [], speechSynthesis.speak = u => u.onstart?.() || said.push(u.text), v2.settings.sound = true, 0");
     assert.deepEqual(await p.ev("[...document.querySelectorAll('#tools button')].map(b => b.dataset.tool)"), ["eraser", "hand", String(MIXER), String(HOLE), "82"]);
     assert.ok(await p.ev(`v2.showTab("Magic"), !document.querySelector('#block-list [data-block="${MIXER}"]')`), "the mixer is not on the Magic page");
     // While building, the hand lifts a placed cow and puts it somewhere else.
@@ -842,6 +876,7 @@ v2("carrying shows a yellow mark where it lands, and a wall block carried onto t
 });
 
 v2("a mixed monster dragged onto the book is kept there, stays in the game, and the book can be read with the arrow keys", async p => {
+    await p.ev("window.said = [], speechSynthesis.speak = u => u.onstart?.() || said.push(u.text), v2.settings.sound = true, 0");
     await p.ev("localStorage.removeItem('mega_zombies_v2'), 0");
     await p.click(button("Play"));
     await p.until("v2.screen === 'play'");
@@ -888,7 +923,7 @@ v2("a mixed monster dragged onto the book is kept there, stays in the game, and 
     assert.equal(await p.ev("v2.book.pages.length"), 2);
     await p.ev("v2.book.close()");
     // Reading: click the icon, turn pages, hear the name, take a page out.
-    await p.ev("window.said = [], speechSynthesis.speak = u => said.push(u.text), v2.settings.sound = true, 0");
+    await p.ev("said.length = 0");
     await p.click("document.getElementById('book-btn')");
     assert.ok(await p.ev("v2.book.isOpen && v2.paused && v2.book.index === 1"));
     await p.send("Input.dispatchKeyEvent", { type: "keyDown", code: "ArrowLeft", key: "ArrowLeft" });
@@ -1206,6 +1241,7 @@ v2("the book shows a potion recipe; the Potion Portal brews it from things dropp
     await sleep(100); await p.shot("book-recipe-super");
     await p.click("document.querySelector('#book .step.monster')");
     assert.ok(await p.ev(`v2.book.index < ${top}`), "its page");
+    await sleep(400); // the page has turned
     const n = await p.ev("v2.book.pages.length");
     await p.click("document.querySelector('#book .bin')"); await p.click("document.querySelector('#book .ask .yes')");
     assert.equal(await p.ev("v2.book.pages.length"), n);
@@ -1248,21 +1284,27 @@ v2("the book shows a potion recipe; the Potion Portal brews it from things dropp
         await p.until(`v2.game.potion.slots.length === ${i + 1}`);
         if (i === 1) { await sleep(700); await p.shot("potion-two"); }
     }
-    await p.until("document.querySelector('#spell.on') && document.activeElement.id === 'spell-word'");
+    await p.until("document.querySelector('#spell.on')");
     const word = await p.ev("v2.game.potion.word");
     assert.equal(await p.ev("v2.heard.at(-1)"), word, "the word is said");
     await sleep(900); await p.shot("potion-ready");
     const said = await p.ev("v2.heard.length");
     await p.click("document.getElementById('spell-say')");
     assert.equal(await p.ev("v2.heard.length"), said + 1, "the speaker says it again");
-    const px = await p.ev("v2.game.player.x");
-    const type = async text => { for (const ch of text) { await p.send("Input.dispatchKeyEvent", { type: "keyDown", code: `Key${ch.toUpperCase()}`, key: ch, text: ch }); await p.send("Input.dispatchKeyEvent", { type: "keyUp", code: `Key${ch.toUpperCase()}`, key: ch }); } };
-    await type("dad".slice(0, word.length) === word ? "mom" : "dad");
-    await sleep(200);
-    assert.equal(await p.ev("v2.game.potion.word"), word, "a wrong word does nothing");
-    assert.equal(await p.ev("v2.game.player.x"), px, "letters do not walk the hero");
-    for (let i = 0; i < 3; i++) await p.send("Input.dispatchKeyEvent", { type: "keyDown", code: "Backspace", key: "Backspace", windowsVirtualKeyCode: 8 });
-    await type(word);
+    // Letters fly about: the word's own and others. A wrong one does nothing; the right ones in order spell it.
+    const fly = () => p.ev("[...document.querySelectorAll('#spell .letter')].map(b => [b.textContent, Math.round(b.getBoundingClientRect().x), Math.round(b.getBoundingClientRect().y)].join())");
+    const first = await fly();
+    assert.ok(first.length === 7 || first.length === 8, `${first.length} letters`);
+    await sleep(600);
+    assert.ok((await fly()).filter((l, i) => l !== first[i]).length > 4, "they move");
+    const hit = find => p.click(`[...document.querySelectorAll('#spell .letter')].find(b => ${find})`);
+    await hit(`!"${word}".includes(b.textContent)`);
+    assert.equal(await p.ev("document.querySelectorAll('#spell-slots .full').length"), 0, "a wrong letter does nothing");
+    for (const [i, ch] of [...word].entries()) {
+        await hit(`b.textContent === "${ch}"`);
+        assert.equal(await p.ev("document.getElementById('spell-slots').textContent"), word.slice(0, i + 1));
+        if (i === 1) await p.shot("potion-letters");
+    }
     await p.until("v2.game.potion.brewT > 0", 2000);
     await p.until("!document.querySelector('#spell.on')");
     await sleep(900); await p.shot("potion-cast");
@@ -1301,14 +1343,15 @@ v2("in 3D the Potion Portal stands up, takes what is dropped on its picture, and
     await p.ev(`[${pick.ids}].slice(1).forEach(id => v2.game.feedPotionBlock(id, v2.game.potion.x, v2.game.potion.y)), 0`);
     await p.until("document.querySelector('#spell.on')");
     await sleep(700); await p.shot("potion-ready-3d");
-    // The typing cursor is in the box: no countdown. It starts once the player clicks away, and stops when they come back.
+    // The player is at the panel: no countdown. It starts once the mouse has left it, and stops when it comes back.
     await p.ev("v2.game.potion.idleT = 0.5, 0"); await sleep(900);
     assert.ok(await p.ev("v2.game.potion.word && v2.game.potion.idleT > 14.5 && !document.querySelector('#spell.waiting')"), "no countdown at the box");
-    await p.ev("document.activeElement.blur()");
+    const say = await p.ev("(() => { const r = document.getElementById('spell-sky').getBoundingClientRect(); return [r.x + 5, r.y + 5]; })()");
+    await p.mouse("mouseMoved", say); await p.mouse("mouseMoved", [20, 300]);
     await p.until("document.querySelector('#spell.waiting') && v2.game.potion.idleT < 14.5", 4000);
-    await p.click("document.getElementById('spell-word')");
+    await p.mouse("mouseMoved", say);
     await p.until("!document.querySelector('#spell.waiting') && v2.game.potion.idleT > 14.5", 2000);
-    await p.mouse("mouseMoved", to); await p.ev("document.activeElement.blur()");
+    await p.mouse("mouseMoved", [20, 300]);
     await p.until("document.querySelector('#spell.waiting')", 2000);
     await p.ev("v2.game.potion.idleT = 0.1, 0");
     await p.until("!v2.game.potion.word && !document.querySelector('#spell.on')", 2000);

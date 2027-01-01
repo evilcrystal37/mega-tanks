@@ -56,7 +56,7 @@ export function cleanPages(list) {
     if (!Array.isArray(list)) return [];
     return list.filter(p => p && typeof p === "object" && typeof p.name === "string"
         && ((p.type === "mutant" && p.look && typeof p.look === "object" && p.look.plan) || (p.type === "legend" && typeof p.legend === "string")))
-        .map(p => p.type === "mutant" && !goodRecipe(p.recipe) ? { ...p, recipe: null } : p)
+        .map(p => p.type === "mutant" && !goodRecipe(p) ? { ...p, recipe: null } : p)
         .slice(0, MAX_PAGES);
 }
 

@@ -126,10 +126,9 @@ export class MonsterBook {
     brews() { return [...this.pages, ...this.retired].filter(p => p.recipe); }
 
     giveRecipes() {
-        const pages = withRecipes(this.pages, this.retired);
-        if (pages === this.pages) return;
-        this.pages = pages;
-        this.store.saveBook(pages);
+        const pages = withRecipes(this.pages, this.retired), retired = withRecipes(this.retired, pages);
+        if (pages !== this.pages) { this.pages = pages; this.store.saveBook(pages); }
+        if (retired !== this.retired) { this.retired = retired; this.store.saveRetired(retired); }
     }
 
     /** Keep this monster: a new page, shown with its arrival; the same monster again just opens its page. */

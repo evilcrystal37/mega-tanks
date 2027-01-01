@@ -353,6 +353,17 @@ test("settings: presets match themselves, Normal is the default game, damaged da
     for (const p of Object.values(PRESETS)) for (const k of Object.keys(p.set)) assert.ok(k in DEFAULTS, k);
 });
 
+test("the Words settings: saved as lists, never empty, taken over from the old switches, and left alone by presets", () => {
+    const words = raw => { const s = cleanSettings(raw); return [s.mixerWords, s.portalWords]; };
+    assert.deepEqual(words(null), [[3], [3]]);
+    assert.deepEqual(words({ twoLetterSounds: true, fourLetterWords: true }), [[2, 3, 4], [3]]);
+    assert.deepEqual(words({ twoLetterSounds: false, fourLetterWords: true }), [[3, 4], [3]]);
+    assert.deepEqual(words({ mixerWords: [4, 2], portalWords: [3], fourLetterWords: false }), [[2, 4], [3]]);
+    assert.deepEqual(words({ mixerWords: [], portalWords: [7, "3"] }), [[3], [3]]);
+    const s = applyPreset(cleanSettings({ mixerWords: [2, 3, 4], portalWords: [2] }), "easy");
+    assert.deepEqual([s.mixerWords, s.portalWords, matchPreset(s)], [[2, 3, 4], [2], "easy"]);
+});
+
 test("Little kid: an idle player survives the nights and never loses", () => {
     for (const seed of [1, 2, 3]) {
         const g = new Game(plain(seed), { seed, settings: KID() });
@@ -1633,12 +1644,12 @@ test("fire burns, ice slows, lightning jumps, hearts mend friends", () => {
 test("the mixer deals its words like cards: all once before any again, none soon again, also from game to game; four letters only when switched on", () => {
     let r = 5;
     const rand = () => ((r = (r * 16807) % 2147483647) / 2147483647);
-    assert.ok(DEFAULTS.twoLetterSounds === false && DEFAULTS.fourLetterWords === false && START.fourLetterWords === false, "both off by default");
+    assert.ok(String(DEFAULTS.mixerWords) === "3" && String(START.mixerWords) === "3", "only three letters by default");
     let kept = null, deck = new WordDeck(null, d => { kept = JSON.stringify(d); });
     const heard = [], coins = {};
     for (let i = 0; i < 1000; i++) {
         if (i % 7 === 0) deck = new WordDeck(JSON.parse(kept), d => { kept = JSON.stringify(d); }); // a new game: it goes on where it was
-        const w = randomSound(rand, {}, deck);
+        const w = randomSound(rand, [3], deck);
         heard.push(w);
         for (const c of makeCoins(w, rand, 5, deck)) coins[c] = (coins[c] ?? 0) + 1;
     }
@@ -1649,20 +1660,26 @@ test("the mixer deals its words like cards: all once before any again, none soon
     const seen = WORDS_3.map(w => coins[w]);
     assert.ok(Math.max(...seen) < 2 * Math.min(...seen), `on the coins evenly too: ${Math.min(...seen)} to ${Math.max(...seen)}`);
     // Switched on, the four-letter words are mixed in from the start, not all at once.
-    const mixed = Array.from({ length: 150 }, () => randomSound(rand, { four: true }, deck)), fours = mixed.slice(0, 60).filter(w => w.length === 4).length;
+    const mixed = Array.from({ length: 150 }, () => randomSound(rand, [3, 4], deck)), fours = mixed.slice(0, 60).filter(w => w.length === 4).length;
     assert.equal(new Set(mixed).size, 150, "all 150 once");
     assert.ok(fours > 8 && fours < 35, `about a third of them: ${fours} of 60`);
-    const two = Array.from({ length: 150 }, () => randomSound(rand, { two: true }, deck));
+    const two = Array.from({ length: 150 }, () => randomSound(rand, [2, 3], deck));
     assert.ok(two.some(k => k.length === 2) && two.some(k => k.length === 3) && !two.some(k => k.length === 4));
     // Broken or old saves do no harm.
-    for (const bad of [null, 5, "x", {}, { asked: 3, last: 7 }, { asked: { cat: "many" }, last: [1, 2] }]) assert.ok(WORDS_3.includes(randomSound(rand, {}, new WordDeck(bad))));
+    for (const bad of [null, 5, "x", {}, { asked: 3, last: 7 }, { asked: { cat: "many" }, last: [1, 2] }]) assert.ok(WORDS_3.includes(randomSound(rand, [3], new WordDeck(bad))));
     // In a game the setting decides.
-    for (const four of [false, true]) {
-        const g = quiet({ fourLetterWords: four });
-        assert.equal(g.cfg.fourLetterWords, four);
-        const asked = soundPool({ two: g.cfg.twoLetterSounds, four: g.cfg.fourLetterWords });
-        assert.equal(asked.length, four ? 150 : 100);
+    for (const mixerWords of [[2], [3], [4], [2, 3], [2, 4], [3, 4], [2, 3, 4]]) {
+        const g = quiet({ mixerWords, portalWords: [3] }), said = new Set();
+        g.world.set(30, 20, B.MIXER); g.findMachines();
+        for (let i = 0; i < 40; i++) {
+            g.mixer.slots = []; g.mixer.sound = null;
+            g.feedBlock(B.TREE, 30.5, 20); g.feedBlock(B.TREE, 30.5, 20);
+            said.add(g.mixer.sound.length);
+            assert.equal(g.mixer.coins.length, 5);
+        }
+        assert.deepEqual([...said].sort(), mixerWords, "all that is ticked, and nothing else");
     }
+    assert.deepEqual([soundPool([2]).length, soundPool([3]).length, soundPool([4]).length, soundPool([2, 3, 4]).length], [50, 100, 50, 200]);
 });
 
 test("walls can be built up: the same wall block again goes on top, up to 4 high", () => {

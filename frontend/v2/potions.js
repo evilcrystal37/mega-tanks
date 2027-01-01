@@ -25,6 +25,7 @@
  * written differently.
  */
 import { B, BLOCKS } from "./blocks.js";
+import { SOUNDS } from "./phonics.js";
 import { UNITS } from "./units.js";
 import { makeRng } from "./world.js";
 
@@ -54,7 +55,7 @@ const N = INGREDIENTS.length, INDEX = new Map(INGREDIENTS.map((k, i) => [k, i]))
 const KINDS = {};
 {
     let from = 0;
-    for (const [id, starts, size, odds, monster] of [["three", 38, 3, 0.25], ["four", 33, 4, 0.36], ["five", 34, 5, 0.34], ["super", 8, 5, 0.05, true], ["old", 8, 5, 0], ["oldSuper", 4, 5, 0, true]]) {
+    for (const [id, starts, size, odds, monster] of [["three", 38, 3, 0.25], ["four", 33, 4, 0.36], ["five", 34, 5, 0.34], ["super", 8, 5, 0.05, true], ["oldThree", 3, 3, 0], ["oldFour", 3, 4, 0], ["oldFive", 2, 5, 0], ["oldSuper", 4, 5, 0, true]]) {
         const digits = monster ? size - 1 : size; // the monster at the end says nothing about whose recipe it is
         KINDS[id] = { id, from, starts, digits, odds, monster: !!monster, high: starts * N ** (digits - 3), low: N * N };
         from += starts;
@@ -124,6 +125,9 @@ const goodDna = d => !!d && Object.hasOwn(KINDS, d.kind) && Number.isSafeInteger
 /** Is this mixed monster a super legendary one? About 1 in 20 is. */
 export const isSuper = m => goodDna(m.dna) ? KINDS[m.dna.kind].monster : hash(monsterKey(m)) % OLD_SUPER === 0;
 
+/** The kind of recipe a monster without dna gets: a third of them each length. */
+const oldKind = m => KINDS[isSuper(m) ? "oldSuper" : ["oldThree", "oldFour", "oldFive"][hash(monsterKey(m), 5) % 3]];
+
 /** Is one of these recipes the start of the other, or the same? */
 export const clash = (a, b) => a.slice(0, b.length).every((k, i) => k === b[i]);
 
@@ -136,7 +140,7 @@ export const clash = (a, b) => a.slice(0, b.length).every((k, i) => k === b[i]);
 function recipeFor(page, known, earlier) {
     const key = monsterKey(page), sure = goodDna(page.dna), plain = earlier.filter(p => p.type === "mutant" && !isSuper(p)).map(monsterKey);
     for (let turn = 0; ; turn++) {
-        const kind = sure && !turn ? KINDS[page.dna.kind] : KINDS[isSuper(page) ? "oldSuper" : "old"];
+        const kind = sure && !turn ? KINDS[page.dna.kind] : oldKind(page);
         const recipe = write(kind, sure && !turn ? page.dna.n : hash(key, turn) % (kind.high * kind.low));
         if (kind.monster) recipe.push(plain.length ? plain[hash(key, 77) % plain.length] : INGREDIENTS[hash(key, 77) % N]);
         // The ones before the monster must already be different, so the monster at the end is never what tells two apart.
@@ -145,8 +149,13 @@ function recipeFor(page, known, earlier) {
     }
 }
 
-/** Can this saved recipe be used? */
-export const goodRecipe = r => Array.isArray(r) && r.length >= 3 && r.length <= 5 && r.every(k => INDEX.has(k) || (typeof k === "string" && k.startsWith("m:")));
+/** Can this page's saved recipe be used? It must be of the kind its monster gets: at first all the old monsters had five ingredients, and those are made again. */
+export function goodRecipe(page) {
+    const r = page.recipe;
+    if (!Array.isArray(r) || !r.every(k => INDEX.has(k) || (typeof k === "string" && k.startsWith("m:")))) return false;
+    const at = INDEX.get(r[0]), fits = k => at >= k.from && at < k.from + k.starts && r.length === k.digits + Number(k.monster);
+    return fits(oldKind(page)) || (goodDna(page.dna) && fits(KINDS[page.dna.kind]));
+}
 
 /** Give every mixed monster's page a recipe, oldest first. `retired` are pages taken out of the book: their recipes stay theirs.
  * Returns the same list if all had one. */
@@ -167,6 +176,17 @@ export function matchRecipe(keys, pages) {
     return fit.find(p => p.recipe.length === keys.length) ?? (fit.length ? "part" : null);
 }
 
-/** Words that sound the same as the one the portal says: writing one of those is right too. */
-const SOUNDS_LIKE = { bee: ["be"], pea: ["pee"], sea: ["see"], sun: ["son"], toe: ["tow"], ball: ["bawl"], feet: ["feat"], rain: ["rein"] };
-export const spellRight = (typed, word) => { const t = typed.trim().toLowerCase(); return t === word || (SOUNDS_LIKE[word]?.includes(t) ?? false); };
+/** Letters that would make another way to write the same sound: they are never mixed in with that word's. */
+const SOUNDS_LIKE = { bee: "a", sun: "o", toe: "w", ball: "w", rain: "e", her: "iu", bird: "eu", fur: "ei", six: "c", oa: "we", aw: "ru", or: "ea", ie: "yg", qu: "ckw", wh: "u" };
+/**
+ * The letters that fly about for a spell: the word's own and random others, 7 or
+ * 8 in all, shuffled. The others are all different and none is in the word; no
+ * K with a C or the other way round.
+ */
+export function spellLetters(word, rng) {
+    const like = SOUNDS.find(s => s.letters === word)?.like; // "ai" sounds like "ay": no Y flies with it
+    const not = word + (SOUNDS_LIKE[word] ?? "") + (like ? like + SOUNDS.filter(s => s.like === like).map(s => s.letters).join("") : "") + (/[ck]/.test(word) ? "ck" : ""), pool = [..."abcdefghijklmnoprstuvwyz"].filter(ch => !not.includes(ch)), out = [...word];
+    for (const total = rng() < 0.5 ? 7 : 8; out.length < total;) out.push(...pool.splice(Math.floor(rng() * pool.length), 1));
+    for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+    return out;
+}
