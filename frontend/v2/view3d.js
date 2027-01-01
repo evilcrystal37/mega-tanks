@@ -435,7 +435,7 @@ export class View3D {
     raiseCell(world, cell) {
         const id = world.cells[cell];
         this.tops[cell] = 0;
-        if (id <= AIR || isMixer(id)) return; // the mixer has its own card, as it moves and lights up
+        if (id <= AIR || isMixer(id) || id === B.POTION) return; // the machines have their own cards, as they move and light up
         const x = cell % W, y = (cell - x) / W, d = BLOCKS[id], img = IMG[id];
         if (isTree(id)) { this.staticCard(cell, img, x + 0.5, y + 1 - 0.05 + DEPTH.tree / 2, DEPTH.tree); return; } // the trunk in the middle of its cell
         if (STANDING.has(id)) { this.staticCard(cell, img, x + 0.5, y + 0.9, DEPTH_OF[id]); return; }
@@ -696,6 +696,12 @@ export class View3D {
                 r.blackHole(g, t, this.dt ?? 0, "body");
                 r.holeFront(t, this.dt ?? 0);
             }, 0.05);
+        }
+        const jar = g.world.cells.indexOf(B.POTION);
+        if (jar >= 0) {
+            const at = g.potion?.cell === jar ? g.potion : { x: jar % W + 0.5, y: Math.floor(jar / W) + 0.5 };
+            this.card(r, "potion", at.x * T, (at.y + 0.5) * T, MACHINE_H + 22, MACHINE_W + 30, () => r.potion(g, t, at, "jar"), DEPTH.mixer);
+            if (at.keys?.length) this.card(r, "potion-top", at.x * T, (at.y + 0.5) * T, MACHINE_H + 44, MACHINE_W + 62, () => r.potion(g, t, at, "top"), 0.02); // thin: smoke and small pictures
         }
         const m = g.mixer;
         if (m && isMixer(g.world.get(Math.floor(m.x), Math.floor(m.y)))) this.card(r, "mixer", m.x * T, (m.y + 0.5) * T, MACHINE_H + 22, MACHINE_W + 30, () => r.mixer(g, g.world.get(Math.floor(m.x), Math.floor(m.y)), t), DEPTH.mixer);

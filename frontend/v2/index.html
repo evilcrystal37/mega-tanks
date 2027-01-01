@@ -40,9 +40,18 @@
         <button id="play-eraser" type="button" title="Eraser: click to take away" aria-label="Eraser"></button>
         <button id="play-hand" type="button" title="Hand: pick up monsters" aria-label="Hand" aria-pressed="true"></button>
         <button id="play-hole" type="button" title="Black hole: click to put it down" aria-label="Black hole"></button>
+        <button id="play-potion" type="button" title="Potion Portal: click to put it down" aria-label="Potion Portal"></button>
       </div>
       <div id="coins" aria-label="Coins"></div>
     </div>
+    <form id="spell" aria-label="Cast the spell" autocomplete="off">
+      <label for="spell-word">Cast the spell! Write what you hear</label>
+      <div class="spell-row">
+        <button id="spell-say" type="button" title="Hear the word again" aria-label="Hear the word again">🔊</button>
+        <input id="spell-word" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" inputmode="text" enterkeyhint="done" />
+      </div>
+      <span class="spell-time"><i id="spell-bar"></i></span>
+    </form>
     <div id="drag-icon" aria-hidden="true"></div>
   </main>
 

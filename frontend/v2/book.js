@@ -11,9 +11,14 @@
  * takes a page out after a big "Remove?" yes or no. The game waits while the
  * book is open. On its page each monster moves as if alive, as big as the page
  * allows without changing its shape.
+ *
+ * The right page also shows a mixed monster's potion recipe (potions.js): its
+ * ingredients in order. A click says an ingredient's name; one that is itself
+ * a monster of the book opens that monster's page.
  */
-import { drawCreature } from "./art.js";
-import { addPage, canSave, cleanPages, pageOf } from "./bookPages.js";
+import { blockIcon, drawCreature, monsterPicture, unitIcon } from "./art.js";
+import { MAX_PAGES, addPage, canSave, cleanPages, neededBy, pageOf } from "./bookPages.js";
+import { ingredientInfo, isSuper, monsterKey, withRecipes } from "./potions.js";
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
@@ -37,7 +42,7 @@ const SHEET_W = 1400, SHEET_H = 1100, FEET_X = 700, FEET_Y = 1000;
 /** A pretend creature for a page, for the game's own drawing code. */
 function actorOf(page) {
     const base = { kind: "creature", type: page.type, team: page.team, dir: "right", walk: 0, vx: 0, vy: 0, z: 0, flash: 0, born: 0 };
-    return page.type === "legend" ? { ...base, legend: page.legend } : { ...base, look: page.look, parts: page.parts ?? [], size: page.size };
+    return page.type === "legend" ? { ...base, legend: page.legend } : { ...base, look: page.look, parts: page.parts ?? [], size: page.size, rare: isSuper(page) };
 }
 
 /** The box (in drawing pixels, around its feet) that a monster fills while it moves, so it can be fitted to the page. */
@@ -69,8 +74,10 @@ export class MonsterBook {
     constructor({ stage, slot, speak, banner, ding, onOpen, store }) {
         Object.assign(this, { speak, banner, ding, onOpen, store });
         this.pages = cleanPages(store.book());
+        this.retired = cleanPages(store.retired()); // taken out of the book, but seen: their potions still work
+        this.giveRecipes(); // those from before potions get one too
         addEventListener("resize", () => { if (this.isOpen) this.fit(); });
-        this.index = Math.max(0, this.pages.length - 1);
+        this.index = store.bookAt() ?? this.pages.length - 1; // the page it was left on
         this.isOpen = false;
 
         this.btn = el("button", { id: "book-btn", type: "button", title: "Monster Book: drag a mixed monster here to keep it, click to look", ariaLabel: "Monster Book" }, bookIcon(), el("span", { className: "count" }));
@@ -115,21 +122,37 @@ export class MonsterBook {
 
     canSave(e) { return canSave(e); }
 
+    /** The monsters a potion can bring back: all that were ever kept in this book. */
+    brews() { return [...this.pages, ...this.retired].filter(p => p.recipe); }
+
+    giveRecipes() {
+        const pages = withRecipes(this.pages, this.retired);
+        if (pages === this.pages) return;
+        this.pages = pages;
+        this.store.saveBook(pages);
+    }
+
     /** Keep this monster: a new page, shown with its arrival; the same monster again just opens its page. */
     add(e) {
         this.hover(false);
         if (!canSave(e)) return false;
-        const r = addPage(this.pages, pageOf(e));
+        const page = pageOf(e), old = page.type === "mutant" && this.retired.find(p => monsterKey(p) === monsterKey(page));
+        const r = addPage(this.pages, old || page); // one that was in the book before keeps its recipe
         if (r.full) { this.banner("The book is full!", "bad"); return false; }
         this.pages = r.pages;
-        if (r.added) this.store.saveBook(this.pages);
+        if (r.added) {
+            this.store.saveBook(this.pages);
+            if (old) { this.retired = this.retired.filter(p => p !== old); this.store.saveRetired(this.retired); }
+            this.giveRecipes();
+        }
         else this.banner("Already in your book!");
         this.updateCount();
         this.open(r.index, { arrive: r.added });
         return r.added;
     }
 
-    open(index = this.pages.length - 1, { arrive = false } = {}) {
+    /** Opens on the page it was left on, unless told another. */
+    open(index = this.index, { arrive = false } = {}) {
         this.index = Math.max(0, Math.min(this.pages.length - 1, index));
         if (!this.isOpen) {
             this.isOpen = true;
@@ -150,6 +173,7 @@ export class MonsterBook {
     close() {
         if (!this.isOpen) return;
         this.isOpen = false;
+        this.store.saveBookAt(this.index);
         clearTimeout(this.autoClose);
         clearInterval(this.typing);
         cancelAnimationFrame(this.raf);
@@ -190,6 +214,9 @@ export class MonsterBook {
     remove() {
         this.ask.classList.remove("on");
         if (!this.pages.length) return;
+        const need = neededBy(this.pages, this.index), gone = this.pages[this.index];
+        if (need) { this.banner(`Keep it! The potion for ${need} needs it.`, "bad"); return; }
+        if (gone.recipe) { this.retired = [...this.retired, gone].slice(-MAX_PAGES); this.store.saveRetired(this.retired); }
         this.pages = this.pages.filter((_, i) => i !== this.index);
         this.store.saveBook(this.pages);
         this.index = Math.min(this.index, this.pages.length - 1);
@@ -209,8 +236,9 @@ export class MonsterBook {
         this.fit();
         this.infoEl.replaceChildren(
             el("div", { className: `team ${page.team}`, textContent: page.team === "bad" ? "Evil" : "Friend" }),
-            el("div", { className: "kind", textContent: page.type === "legend" ? "★ Legend ★" : "Mixed monster" }),
+            el("div", { className: "kind", textContent: page.type === "legend" ? "★ Legend ★" : isSuper(page) ? "★ Super legendary ★" : "Mixed monster" }),
             page.weapon ? el("div", { className: "weapon", textContent: page.weapon }) : "",
+            page.recipe ? this.recipe(page) : "",
         );
         this.numEl.textContent = `${this.index + 1} / ${this.pages.length}`;
         this.prevBtn.disabled = this.index === 0;
@@ -231,6 +259,23 @@ export class MonsterBook {
             this.typing = setInterval(() => { this.nameEl.textContent = page.name.slice(0, ++n); if (n >= page.name.length) clearInterval(this.typing); }, 45);
             this.sayName();
         }, 380);
+    }
+
+    /** The potion recipe: a picture and a name for each ingredient, in order. */
+    recipe(page) {
+        const steps = page.recipe.map(key => {
+            const at = key.startsWith("m:") ? this.pages.findIndex(p => p.type === "mutant" && monsterKey(p) === key) : -1;
+            const d = at >= 0 ? this.pages[at] : key.startsWith("m:") ? { name: key.slice(2).split("~")[0] } : ingredientInfo(key);
+            const pic = el("canvas", { width: 64, height: 64 }), c = pic.getContext("2d");
+            const art = at >= 0 ? monsterPicture(d) : d.kind === "block" ? blockIcon(d.type) : d.kind ? unitIcon(key, d.kind, d.type, d.team) : null;
+            c.imageSmoothingEnabled = at >= 0;
+            if (art) c.drawImage(art, 0, 0, 64, 64);
+            const b = el("button", { type: "button", className: at >= 0 ? "step monster" : "step", title: d.name }, pic, el("span", { textContent: d.name }));
+            b.dataset.key = key;
+            b.onclick = () => { this.speak(d.name); if (at >= 0) this.turn(at - this.index); };
+            return el("li", {}, b);
+        });
+        return el("div", { className: "recipe" }, el("h3", { textContent: "Potion recipe" }), el("ol", {}, ...steps));
     }
 
     /** As big as the page allows, the same shape. */

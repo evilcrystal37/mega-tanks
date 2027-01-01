@@ -5,8 +5,11 @@
  * Only monsters made in the Mixer and legends go in the book, and only when
  * the player drags one onto the book. A page keeps just what is needed to
  * draw the monster again: its look (with the random seed it was made from),
- * its parts, its size and its name.
+ * its parts, its size and its name. A mixed monster's page also has the recipe
+ * of the potion that brings it back (potions.js).
  */
+import { goodRecipe, monsterKey } from "./potions.js";
+
 export const MAX_PAGES = 300;
 
 /** Can this creature go in the book? Mixed monsters and legends only. */
@@ -23,6 +26,7 @@ export function pageOf(e, now = Date.now()) {
         look: e.type === "mutant" ? copy(e.look) : null,
         parts: e.type === "mutant" ? copy(e.parts ?? []) : null,
         size: Number(e.size) || 1,
+        dna: e.type === "mutant" ? copy(e.dna) : null,
         legend: e.type === "legend" ? e.legend : null,
         weapon: e.weaponName ? String(e.weaponName) : null,
         savedAt: now,
@@ -52,5 +56,14 @@ export function cleanPages(list) {
     if (!Array.isArray(list)) return [];
     return list.filter(p => p && typeof p === "object" && typeof p.name === "string"
         && ((p.type === "mutant" && p.look && typeof p.look === "object" && p.look.plan) || (p.type === "legend" && typeof p.legend === "string")))
+        .map(p => p.type === "mutant" && !goodRecipe(p.recipe) ? { ...p, recipe: null } : p)
         .slice(0, MAX_PAGES);
+}
+
+/** The name of the first other monster whose potion needs the one on page `index`, or null. */
+export function neededBy(pages, index) {
+    const p = pages[index];
+    if (p?.type !== "mutant") return null;
+    const key = monsterKey(p);
+    return pages.find(q => q !== p && q.recipe?.includes(key))?.name ?? null;
 }

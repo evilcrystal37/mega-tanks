@@ -4,11 +4,12 @@
  * the point between its feet.
  */
 import { AIR, B, BLOCKS, PALETTE, isBlock, isMixer, onePerMap, canStack, STACK_MAX } from "./blocks.js";
-import { WordDeck, makeCoins, randomSound } from "./phonics.js";
+import { WordDeck, makeCoins, randomSound, soundPool } from "./phonics.js";
+import { dnaRng, ingredientKey, isSuper, makeDna, matchRecipe, spellRight } from "./potions.js";
 import { TREASURES, TREASURE } from "./treasures.js";
 import { legendFor } from "./legends.js";
 import { PLANS, mixGenes } from "./genes.js";
-import { makeWeapon, weaponName, weaponStats, fireWeapon, stepMagicShot, landStrike, stepStatus, HOWS } from "./weapons.js";
+import { allWeapons, makeWeapon, weaponName, weaponStats, fireWeapon, stepMagicShot, landStrike, stepStatus, HOWS } from "./weapons.js";
 import { W, H, makeRng, pathField, spread } from "./world.js";
 import { stepCreature, spawnCreature, pickCreatureType, CREATURES } from "./creatures.js";
 import { DEFAULTS } from "./settings.js";
@@ -43,6 +44,8 @@ export const TREASURE_CHANCE = { mutant: 0.5, alive: 0.03, object: 0 };
 export const HOLE_TUG = 0.45, HOLE_FLIGHT = 0.9;
 /** Wrong coins before the mixer spits everything out, seconds its alarm rings, and how often a mixed monster is evil. */
 export const WRONG_LIMIT = 2, ALARM_TIME = 2, EVIL_CHANCE = 0.35;
+/** Seconds the potion portal waits for the spell once the player has left the box, and how long it boils over before the monster comes out. */
+export const SPELL_WAIT = 15, BREW_TIME = 1.8;
 /** Seconds the mixer shakes before the monster comes out. */
 const MIX_TIME = 2.4;
 
@@ -68,9 +71,13 @@ export class Game {
      * mode "play":  the full game.
      * demo: no player; used behind the title screen.
      * deck: the words the mixer deals (phonics.js).
+     * spellDeck: the words the potion portal asks for, dealt the same way.
+     * brews: gives the monsters a potion can bring back, as pages of the Monster Book with their recipes (potions.js).
      * settings: see settings.js. Kept by reference, so changes work at once.
      */
-    constructor(world, { mode = "play", seed = 1, demo = false, settings = DEFAULTS, deck = new WordDeck() } = {}) {
+    constructor(world, { mode = "play", seed = 1, demo = false, settings = DEFAULTS, deck = new WordDeck(), spellDeck = new WordDeck(), brews = () => [] } = {}) {
+        this.spellDeck = spellDeck;
+        this.brews = brews;
         this.deck = deck; // which words the mixer asked for already, kept from game to game
         this.cfg = settings;
         this.world = world;
@@ -140,7 +147,8 @@ export class Game {
         };
         this.spawnUnits();
         this.mixer = null;
-        this.findMixer();
+        this.potion = null;
+        this.findMachines();
     }
 
     /** Bring the placed creatures in. While building they stand still to be seen. */
@@ -299,7 +307,7 @@ export class Game {
         }
         const u = this.world.unitAt(cx, cy);
         if (u && !fitsHabitat(UNIT[u.id], id)) this.world.removeUnit(cx, cy); // a wall on it, or a cow in new water
-        if (onePerMap(id)) this.world.cells.forEach((k, i) => { if (k === id) this.world.set(i % W, Math.floor(i / W), AIR); }); // one mixer, one black hole
+        if (onePerMap(id)) this.world.cells.forEach((k, i) => { if (k === id) this.world.set(i % W, Math.floor(i / W), AIR); }); // one mixer, one black hole, one potion portal
         this.world.set(cx, cy, id);
         this.fuses.delete(cy * W + cx);
         this.emit(id === AIR ? "dig" : "place", { x: cx + 0.5, y: cy + 0.5, id });
@@ -329,18 +337,18 @@ export class Game {
         this.world.set(cx, cy, AIR);
         this.world.damage[cy * W + cx] = 0;
         this.fuses.delete(cy * W + cx);
-        if (isMixer(id)) this.findMixer(); // whoever was inside comes back out
+        this.findMachines(); // whoever was inside comes back out
         this.emit("dig", { x: cx + 0.5, y: cy + 0.5, id: AIR });
         return true;
     }
 
-    /** Put the black hole on an empty cell in a game; the one already there moves. */
-    moveHole(cx, cy) {
+    /** Put the black hole (or the potion portal) on an empty cell in a game; the one already there moves. */
+    moveTool(cx, cy, id = B.BLACK_HOLE) {
         if (!this.world.inside(cx, cy) || this.world.get(cx, cy) !== AIR) return false;
-        const old = this.hole();
-        if (old) this.world.set(Math.floor(old.x), Math.floor(old.y), AIR);
-        if (this.putBlock(cx, cy, B.BLACK_HOLE)) return true;
-        if (old) this.world.set(Math.floor(old.x), Math.floor(old.y), B.BLACK_HOLE);
+        const old = this.world.cells.indexOf(id);
+        if (old >= 0) this.world.set(old % W, Math.floor(old / W), AIR);
+        if (this.putBlock(cx, cy, id)) return true;
+        if (old >= 0) this.world.set(old % W, Math.floor(old / W), id);
         return false;
     }
 
@@ -373,7 +381,7 @@ export class Game {
         const id = this.world.get(cx, cy);
         if (id <= AIR) return null;
         if (this.world.lower(cx, cy)) { this.emit("grab", { x: cx + 0.5, y: cy + 0.5 }); return id; } // the top block of a tall wall comes off
-        if (isMixer(id)) this.liftedMixer = true; // keep what is inside while it is carried
+        if (isMixer(id) || id === B.POTION) this.lifted = id; // keep what is inside while it is carried
         this.world.set(cx, cy, AIR);
         this.world.damage[cy * W + cx] = 0;
         this.emit("grab", { x: cx + 0.5, y: cy + 0.5 });
@@ -399,7 +407,8 @@ export class Game {
         if (level < 0) return false;
         if (level > 0) { world.raise(cx, cy); this.emit("place", { x: cx + 0.5, y: cy + 0.5, id }); return true; }
         world.set(cx, cy, id);
-        if (isMixer(id)) { this.liftedMixer = false; this.findMixer(); }
+        if (this.lifted === id) this.lifted = null;
+        if (onePerMap(id)) this.findMachines();
         this.emit("place", { x: cx + 0.5, y: cy + 0.5, id });
         return true;
     }
@@ -423,8 +432,13 @@ export class Game {
     drop(e, x, y) {
         if (!e?.held) return null;
         if (this.recycle(e, x, y)) return "recycled";
-        if (this.feed(e, x, y)) return "fed";
+        const brewed = this.feedPotion(e, x, y);
+        if (brewed === "in" || (!brewed && this.feed(e, x, y))) return "fed";
         const from = e.held, d = UNIT[e.type];
+        if (brewed === "no") { // not in the recipe: back where it was
+            Object.assign(e, from, { held: null, z: 0, vx: 0, vy: 0 });
+            return "potion";
+        }
         const cell = this.world.get(Math.floor(x), Math.floor(y));
         let problem = d?.habitat && !fitsHabitat(d, cell) ? "habitat" : null;
         const spot = problem ? null : this.freeSpot(x, y, e, 3);
@@ -444,10 +458,10 @@ export class Game {
     /** Keep `this.mixer` in step with the map: one mixer at most. */
     findMixer() {
         const i = this.world.cells.findIndex(isMixer), m = this.mixer;
-        if (i < 0 && this.liftedMixer) return; // carried by the hand: everyone stays inside
+        if (i < 0 && isMixer(this.lifted)) return; // carried by the hand: everyone stays inside
         const need = i < 0 ? 0 : BLOCKS[this.world.cells[i]].mixer;
         if (m && m.need === need && i >= 0) { Object.assign(m, { cell: i, x: i % W + 0.5, y: Math.floor(i / W) + 0.5 }); return; } // the same machine, maybe moved
-        if (m) { m.mixT = 0; while (m.slots.length) this.unfeed(0); } // broken or replaced: everyone comes back out
+        if (m) { m.mixT = m.alarmT = 0; while (m.slots.length) this.unfeed(0); } // broken or replaced: everyone comes back out
         this.mixer = i < 0 ? null : { cell: i, x: i % W + 0.5, y: Math.floor(i / W) + 0.5, need, slots: [], sound: null, coins: [], mixT: 0 };
     }
 
@@ -500,6 +514,11 @@ export class Game {
         if (!e || m.mixT > 0 || m.alarmT > 0) return null; // not while it mixes or rings
         m.slots.splice(i, 1);
         m.sound = null; m.coins = []; m.wrong = 0;
+        return this.putBack(e, m);
+    }
+
+    /** Something comes back out of a machine, next to it. */
+    putBack(e, m) {
         if (e.kind === "treasure") { this.found[e.type] = (this.found[e.type] ?? 0) + 1; this.emit("treasure-back", { type: e.type }); return e; } // back into the collection
         if (e.kind === "block") { // the nearest free cell in front of the machine
             const cx = Math.floor(m.x), cy = Math.floor(m.y) + 1;
@@ -583,13 +602,13 @@ export class Game {
         this.chewing = this.chewing.filter(k => k.t > 0);
     }
 
-    /** Tear the nearest block inside the field out of the ground and into the hole (not obsidian, not the mixer). */
+    /** Tear the nearest block inside the field out of the ground and into the hole (not obsidian, not the machines). */
     tugBlock(h) {
         const hx = Math.floor(h.x), hy = Math.floor(h.y), r = Math.ceil(HOLE_REACH);
         let best = null, bd = HOLE_REACH;
         for (let y = hy - r; y <= hy + r; y++) for (let x = hx - r; x <= hx + r; x++) {
             const id = this.world.get(x, y);
-            if (id <= AIR || id === B.BLACK_HOLE || isMixer(id) || BLOCKS[id].unbreakable || this.fading.some(f => f.x === x && f.y === y)) continue;
+            if (id <= AIR || onePerMap(id) || BLOCKS[id].unbreakable || this.fading.some(f => f.x === x && f.y === y)) continue;
             const d = Math.hypot(x + 0.5 - h.x, (y + 0.5 - h.y) / 0.75);
             if (d < bd) { bd = d; best = { x, y, id }; }
         }
@@ -690,6 +709,11 @@ export class Game {
     spitOut() {
         const m = this.mixer, out = m.slots;
         m.slots = []; m.sound = null; m.coins = []; m.wrong = 0; m.openT = 0.9;
+        this.tossOut(out, m);
+    }
+
+    /** Throw all of these out of a machine, in arcs. */
+    tossOut(out, m) {
         const chute = { x: m.x, y: m.y + 0.6 };
         out.forEach((e, i) => {
             const side = out.length === 1 ? (this.rng() < 0.5 ? -1 : 1) : i % 2 ? 1 : -1, ang = side * (0.5 + this.rng() * 0.6);
@@ -747,13 +771,135 @@ export class Game {
         const spot = this.freeSpot(m.x, m.y + 1.2, { rad: 0.45 }, 6) ?? { x: m.x, y: m.y + 1 };
         const evil = this.rng() < EVIL_CHANCE;
         const [c] = spawnCreature(this, "mutant", spot, { team: evil ? "bad" : "good" });
-        Object.assign(c, mutantStats(parts, this.rng, { evil }), { born: 0.9 });
-        c.weapon = makeWeapon(this.rng, c.look);
+        const dna = makeDna(parts, evil, this.rng), rng = dna ? dnaRng(dna) : this.rng; // it all grows from one number, which its potion recipe spells out
+        Object.assign(c, mutantStats(parts, rng, { evil }), { born: 0.9, dna });
+        c.weapon = makeWeapon(rng, c.look);
         c.weaponName = weaponName(c.weapon);
         if (evil) c.name = `Evil ${c.name}`;
+        this.crown(c);
         if (c.rad > 0.45) Object.assign(c, this.freeSpot(c.x, c.y, c, 6) ?? {}); // a giant needs room
         m.slots = []; m.sound = null; m.coins = []; m.mixT = 0; m.openT = 0.9;
         this.emit("mutant", { x: c.x, y: c.y, name: c.name, team: c.team });
+        return c;
+    }
+
+    /** One in twenty mixed monsters is super legendary: twice as tough, and it hits harder. Gold stars go round it. */
+    crown(c) {
+        c.rare = isSuper(c);
+        if (c.rare) { c.hp = c.maxHp = c.hp * 2; c.dmg = Math.round(c.dmg * 1.5); }
+    }
+
+    // ── The Potion Portal ─────────────────────────────────────────────
+    // A glass jar that brings a mixed monster back. Its recipe is in the
+    // Monster Book: 3 to 5 ingredients, dropped in one by one, in order. What
+    // does not come next in any recipe is pushed back out. After the last one
+    // it boils and says a word; written right, out comes that very monster. If
+    // the player leaves the spell box for SPELL_WAIT seconds it throws everything out again.
+
+    /** Keep the machines in step with the map. */
+    findMachines() { this.findMixer(); this.findPotion(); }
+
+    findPotion() {
+        const i = this.world.cells.indexOf(B.POTION), m = this.potion;
+        if (i < 0 && this.lifted === B.POTION) return; // carried by the hand
+        const at = { cell: i, x: i % W + 0.5, y: Math.floor(i / W) + 0.5 };
+        if (m && i >= 0) { Object.assign(m, at); return; }
+        this.potion = i < 0 ? null : { ...at, slots: [], keys: [], page: null, word: null, idleT: 0, brewT: 0 };
+        if (m) for (const e of m.slots) this.putBack(e, m); // broken: everything comes back out
+    }
+
+    /** May something be dropped in now, and is (x, y) on the jar? It is as big as the mixer; between the two the nearer one gets it. */
+    canBrew(x, y) {
+        const p = this.potion, m = this.mixer;
+        if (!p || p.word || p.brewT > 0) return false;
+        if (Math.abs(x - p.x) > 1.9 || y < p.y - 4.6 || y > p.y + 1.2) return false;
+        return !(this.canFeed(x, y) && Math.abs(x - m.x) < Math.abs(x - p.x));
+    }
+
+    /** Drop something alive into the portal: "in", "no" when no recipe goes on with it, or false when it is not over the jar. */
+    feedPotion(e, x, y) {
+        if (!this.canBrew(x, y)) return false;
+        const from = { x: e.x, y: e.y };
+        if (!this.stir(e, from)) return "no";
+        Object.assign(e, { held: null, gone: true, z: 0, vx: 0, vy: 0 });
+        return "in";
+    }
+    /** The same for a block the hand carries. */
+    feedPotionBlock(id, x, y, from = { x, y }) {
+        if (!(id > AIR) || !BLOCKS[id] || onePerMap(id) || !this.canBrew(x, y)) return false;
+        return this.stir({ kind: "block", type: id, team: "good" }, from) ? "in" : "no";
+    }
+
+    /** The next ingredient. True if a recipe the player knows goes on with it. */
+    stir(e, from) {
+        const p = this.potion, key = ingredientKey(e), keys = [...p.keys, key], brews = this.brews(), fit = key && matchRecipe(keys, brews);
+        if (!fit) {
+            p.badT = 0.8;
+            this.emit("potion-no", { x: p.x, y: p.y, known: brews.length > 0, first: !p.keys.length });
+            return false;
+        }
+        p.slots.push(e); p.keys = keys;
+        this.emit("feed", { x: p.x, y: p.y - 2.6, from, kind: e.kind, type: e.type, team: e.team, who: e });
+        this.emit("potion-add", { x: p.x, y: p.y, n: keys.length });
+        if (fit !== "part") {
+            p.page = fit;
+            p.word = this.spellDeck.next(this.rng, soundPool({ four: true }));
+            p.idleT = SPELL_WAIT;
+            this.emit("potion-ready", { x: p.x, y: p.y, word: p.word });
+        }
+        return true;
+    }
+
+    /** Take the last ingredient back out. */
+    unstir() {
+        const p = this.potion;
+        if (!p?.slots.length || p.word) return null;
+        p.keys = p.keys.slice(0, -1);
+        return this.putBack(p.slots.pop(), p);
+    }
+
+    /** The player is at the spell box, or listens to the word again: the wait starts over. */
+    keepWarm() { if (this.potion?.word) this.potion.idleT = SPELL_WAIT; }
+
+    /** The word is written. Only the right one does something. */
+    castSpell(text) {
+        const p = this.potion;
+        if (!p?.word || !spellRight(text, p.word)) return false;
+        p.word = null;
+        p.brewT = BREW_TIME;
+        this.emit("potion-cast", { x: p.x, y: p.y });
+        return true;
+    }
+
+    stepPotion(dt) {
+        const p = this.potion;
+        if (!p) return;
+        if (p.badT > 0) p.badT -= dt;
+        if (p.word && (p.idleT -= dt) <= 0) {
+            const out = p.slots;
+            Object.assign(p, { slots: [], keys: [], page: null, word: null });
+            this.tossOut(out, p);
+            this.emit("potion-cold", { x: p.x, y: p.y });
+        }
+        if (p.brewT > 0 && (p.brewT -= dt) <= 0) {
+            const { page } = p;
+            Object.assign(p, { slots: [], keys: [], page: null });
+            this.revive(page, p);
+        }
+    }
+
+    /** The very monster of a page in the book, alive next to the portal `m`. */
+    revive(page, m) {
+        const look = JSON.parse(JSON.stringify(page.look));
+        const parts = (page.parts ?? []).filter(p => p.kind === "block" ? BLOCKS[p.type] : p.kind === "zombie" ? ZOMBIES[p.type] : CREATURES[p.type]);
+        const stats = bodyStats(parts.length ? parts : [{ kind: "creature", type: "cow" }], look);
+        const [c] = spawnCreature(this, "mutant", this.freeSpot(m.x, m.y + 1.2, { rad: 0.45 }, 6) ?? { x: m.x, y: m.y + 1 }, { team: page.team });
+        Object.assign(c, stats, { name: page.name, size: page.size, dna: page.dna ?? null, born: 0.9 });
+        c.weapon = allWeapons().find(w => weaponName(w) === page.weapon) ?? makeWeapon(makeRng(look.seed), look);
+        c.weaponName = weaponName(c.weapon);
+        this.crown(c);
+        if (c.rad > 0.45) Object.assign(c, this.freeSpot(c.x, c.y, c, 6) ?? {}); // a giant needs room
+        this.emit("mutant", { x: c.x, y: c.y, name: c.name, team: c.team, brewed: true });
         return c;
     }
 
@@ -1408,8 +1554,9 @@ export class Game {
                 else if (id === B.PORTAL) this.portals.push(i);
                 else if (id === B.CAMPFIRE) this.campfires.push({ x: i % W + 0.5, y: Math.floor(i / W) + 0.5 });
             }
-            this.findMixer();
+            this.findMachines();
         }
+        this.stepPotion(dt);
         const m = this.mixer;
         if (m?.mixT > 0 && (m.mixT -= dt) <= 0) this.spawnMutant();
         if (m?.alarmT > 0 && (m.alarmT -= dt) <= 0) this.alarmOver();
@@ -1936,8 +2083,12 @@ export const MOOD_WORDS = { cute: ["Fluffy", "Cuddly", "Sweet", "Snuggly", "Bubb
  * and it strides over walls.
  */
 export function mutantStats(parts, rng, { evil = false } = {}) {
-    const info = parts.map(partInfo), strongest = Math.max(...info.map(p => p.hp));
-    const look = rng ? mutantLook(parts, rng, evil) : null, size = look?.size ?? 1;
+    return bodyStats(parts, rng ? mutantLook(parts, rng, evil) : null);
+}
+
+/** The same from a look that is already there: nothing by chance, so a monster from the book comes back just as it was. */
+function bodyStats(parts, look) {
+    const info = parts.map(partInfo), strongest = Math.max(...info.map(p => p.hp)), size = look?.size ?? 1;
     const hp = Math.round(Math.min(4000, Math.max(5, info.reduce((a, p) => a + p.hp, 0) * 1.2 * size ** 0.9)));
     const speed = clamp(info.reduce((a, p) => a + p.speed, 0) / info.length, 1.6, 3.4) || 2.2;
     const base = mutantName(info.map(p => p.name));

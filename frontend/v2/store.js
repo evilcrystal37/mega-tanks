@@ -35,6 +35,15 @@ export const Store = {
     /** The Monster Book's pages (see bookPages.js). */
     book() { const b = read().book; return Array.isArray(b) ? b : []; },
     saveBook(pages) { return write({ book: pages }); },
+    /** The page the book was left on, or null. */
+    bookAt() { const n = read().bookAt; return Number.isInteger(n) ? n : null; },
+    saveBookAt(index) { return write({ bookAt: index }); },
+    /** Pages taken out of the book: those monsters were seen, so their potions still work. */
+    retired() { const b = read().retired; return Array.isArray(b) ? b : []; },
+    saveRetired(pages) { return write({ retired: pages }); },
+    /** Which words the potion portal dealt already. */
+    spellDeck() { return read().spells ?? null; },
+    saveSpellDeck(deck) { return write({ spells: deck }); },
 
     worldNames() { return Object.keys(read().worlds ?? {}).sort(); },
     saveWorld(name, world) { return write({ worlds: { ...read().worlds, [name]: serialize(world) } }); },

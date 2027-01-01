@@ -81,7 +81,7 @@ kbd { font: inherit; padding: 0 5px; background: var(--parchment); color: var(--
 #minimap { width: 100%; height: auto; max-height: 96px; object-fit: contain; flex: none; image-rendering: pixelated; border: 2px solid #120d0b; }
 /* Tools: a row of picture buttons above the build buttons */
 #tools { display: flex; gap: 3px; flex: none; }
-#tools .tool { flex: 1 1 0; height: 24px; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; font-size: 13px; background: var(--bark-deep); }
+#tools .tool { flex: 1 1 0; min-width: 0; height: 38px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; font-size: 13px; line-height: 1; background: var(--bark-deep); }
 #tools .tool canvas { width: 18px; height: 18px; image-rendering: pixelated; pointer-events: none; }
 #tools .tool[aria-pressed="true"] { border-color: var(--sun); background: #5a4630; }
 body[data-tool="hand"] #view, [data-screen="play"] #view { cursor: grab; }
@@ -95,7 +95,7 @@ body.can-grab #view { cursor: grab; }
 #play-tool-row button[aria-pressed="true"] { border-color: var(--sun); background: #4a3526; }
 #play-tool-row canvas { width: 20px; height: 20px; image-rendering: pixelated; pointer-events: none; }
 [data-screen="play"][data-play-tool="eraser"] #view { cursor: crosshair; }
-[data-screen="play"][data-play-tool="hole"] #view { cursor: cell; }
+[data-screen="play"][data-play-tool="place"] #view { cursor: cell; }
 #coins { display: flex; gap: 10px; }
 /* Coin letters: a plain, heavy, rounded face in capitals, easy for a child to read (the pixel font was not). */
 #coins .coin, #drag-icon .coin { width: 62px; height: 62px; padding: 0; border-radius: 50%; display: grid; place-items: center; font: 900 27px/1 "Arial Rounded MT Bold", "Arial Black", "Helvetica Neue", Arial, sans-serif; text-transform: uppercase; font-synthesis: none; letter-spacing: 0; text-shadow: 0 1px 0 rgba(255,246,200,.7); color: #2a1c02; background: radial-gradient(circle at 35% 30%, #fff3b0 0 18%, #ffd23d 40%, #c98a14 100%); border: 3px solid #6b4a0a; box-shadow: inset 0 -4px 0 rgba(0,0,0,.25); cursor: grab; touch-action: none; }
@@ -105,6 +105,24 @@ body.can-grab #view { cursor: grab; }
 #drag-icon .coin { margin: -5px 0 0 -5px; }
 #coins .coin.three, #drag-icon .coin.three { font-size: 21px; letter-spacing: -0.5px; } /* three letters still fit inside */
 #coins .coin.four, #drag-icon .coin.four { font-size: 16px; letter-spacing: -0.5px; }
+/* The spell for the Potion Portal: the word is heard, and written here. Near the top, so a phone's keyboard does not cover it. */
+#spell { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); z-index: 16; display: none; justify-items: center; gap: 8px; padding: 12px 16px; background: #26213c; border: 3px solid #b48cff; box-shadow: 0 6px 0 rgba(0, 0, 0, .4); }
+#spell.on { display: grid; animation: spell-in .3s ease-out; }
+#spell.low { top: auto; bottom: 84px; }
+@keyframes spell-in { from { transform: translateX(-50%) translateY(-16px); opacity: 0; } }
+#stage:has(#spell.on) #banner { top: 36%; }
+#spell label { font: 14px/1.3 var(--loud); color: #ffe27a; }
+.spell-row { display: flex; gap: 10px; align-items: stretch; }
+#spell-say { width: 62px; padding: 0; font-size: 30px; background: #6b4bb0; border-color: #c9adff #2d1d52 #2d1d52 #c9adff; }
+#spell-say:hover { background: #7d5cc6; }
+#spell-word { width: 210px; padding: 6px 4px 6px 14px; font: 900 40px/1.1 "Arial Rounded MT Bold", "Arial Black", "Helvetica Neue", Arial, sans-serif; letter-spacing: 10px; text-align: center; text-transform: uppercase; color: #2a1c02; background: #fff8e4; border: 3px solid #b48cff; }
+#spell-word::placeholder { color: #9a86b8; }
+.spell-time { width: 100%; height: 8px; background: #120e20; visibility: hidden; }
+#spell.waiting .spell-time { visibility: visible; } /* only while the time runs */
+.spell-time i { display: block; height: 100%; background: #b48cff; transform-origin: left; }
+[data-device="phone"] #spell { top: 6px; padding: 6px 10px; gap: 4px; }
+[data-device="phone"] #spell label { font-size: 9px; white-space: nowrap; }
+[data-device="phone"] #spell-word { padding-block: 2px; font-size: 32px; }
 #build-tools { display: flex; flex-direction: column; gap: 4px; }
 #build-tools input { padding: 2px 6px; font-size: 15px; }
 #build-tools button { padding: 1px 4px; font-size: 14px; }
@@ -194,7 +212,8 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 22px; border-radius
 @media (max-width: 720px) { .settings-body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } .tabs { flex-direction: row; flex-wrap: wrap; } .setting { grid-template-columns: 1fr; } }
 /* The Monster Book: its icon at the top left, and the big open book. */
 #book-btn { display: none; position: relative; margin-top: 8px; width: 40px; height: 40px; padding: 0; place-items: center; background: var(--bark-deep); border: 2px solid var(--sun); pointer-events: auto; cursor: pointer; }
-[data-screen="play"] #book-btn { display: grid; }
+[data-screen="play"] #book-btn, [data-screen="build"] #book-btn { display: grid; }
+#stage > #book-slot { position: absolute; left: calc(12px + env(safe-area-inset-left)); top: 4px; z-index: 12; zoom: var(--ui, 1); }
 #book-btn canvas { width: 30px; height: 30px; image-rendering: pixelated; pointer-events: none; }
 #book-btn .count { position: absolute; right: -8px; bottom: -6px; min-width: 18px; padding: 1px 3px; font: 9px/1.2 var(--loud); color: #1b1512; background: var(--sun); text-shadow: none; pointer-events: none; }
 #book-btn .count:empty { display: none; }
@@ -212,11 +231,22 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 22px; border-radius
 #book .name { font: clamp(10px, 1.3vw, 18px)/1.3 var(--loud); text-align: center; text-transform: uppercase; }
 #book button { font: inherit; cursor: pointer; }
 #book .say { flex: none; width: 28px; height: 28px; font-size: 15px; background: #e8d6a8; border: 2px solid #8a6a3a; border-radius: 50%; }
-#book .info { display: grid; gap: 10px; justify-items: center; padding-top: 12%; font: clamp(16px, 1.8vw, 26px)/1 var(--font); }
+#book .info { display: grid; gap: 8px; justify-items: center; padding-top: 5%; font: clamp(16px, 1.8vw, 26px)/1 var(--font); }
 #book .team { padding: 4px 12px; font: clamp(9px, 1vw, 14px)/1.2 var(--loud); color: #fff; }
 #book .team.good { background: #3f9a35; } #book .team.bad { background: #b8291c; }
 #book .kind { color: #7a5a2a; }
 #book .weapon { font-size: 1.1em; }
+#book .recipe { width: 100%; margin-top: 4px; padding-top: 8px; border-top: 2px dashed #c9b48a; text-align: center; }
+#book .recipe h3 { font: clamp(9px, 1vw, 13px)/1.2 var(--loud); color: #2f6f86; }
+#book .recipe ol { display: flex; justify-content: center; gap: 4px; margin-top: 8px; list-style: none; counter-reset: step; }
+#book .recipe li { flex: 0 1 24%; min-width: 0; counter-increment: step; position: relative; }
+#book .recipe li::before { content: counter(step); position: absolute; left: -2px; top: -5px; z-index: 1; min-width: 15px; padding: 2px 3px; font: 8px/1.1 var(--loud); color: #fff; background: #2f6f86; pointer-events: none; }
+#book .recipe .step { width: 100%; display: grid; justify-items: center; gap: 3px; padding: 5px 2px; white-space: normal; color: #3a2a1c; background: #fbf3dd; border: 2px solid #c9b48a; }
+#book .recipe .step:hover { background: #fff; }
+#book .recipe .step.monster { border-color: #c98a14; background: #ffeaa6; }
+#book .recipe canvas { width: min(100%, clamp(26px, 3.4vw, 52px)); aspect-ratio: 1; image-rendering: pixelated; }
+#book .recipe .monster canvas { image-rendering: auto; }
+#book .recipe span { font: clamp(12px, 1.15vw, 17px)/1 var(--font); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 #book .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: clamp(9px, 1vw, 13px)/1 var(--loud); }
 #book .turn { width: 46px; height: 40px; font-size: 20px; color: #fff; background: #8a5a2c; border: 2px solid #3a2414; }
 #book .turn:disabled { opacity: .3; cursor: default; }
@@ -233,7 +263,7 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 22px; border-radius
 #book .sparkles i { position: absolute; font-style: normal; font-size: 22px; text-shadow: 1px 2px 0 rgba(58, 42, 28, .45); }
 
 @media (prefers-reduced-motion: reduce) { #book-btn.over { animation: none; } }
-@media (prefers-reduced-motion: reduce) { #banner { transition: none; } #hud-treasures .gem.new { animation: none; } #play-tools.paying #coins { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #banner { transition: none; } #hud-treasures .gem.new { animation: none; } #play-tools.paying #coins, #spell.on { animation: none; } }
 
 /* Pictures beside words, for players who cannot read yet. */
 button[data-icon]::before { content: attr(data-icon) "\FE0E"; margin-right: .5em; }
@@ -281,7 +311,7 @@ body.touch #book-btn { width: 52px; height: 52px; }
 body.touch #book-btn canvas { width: 40px; height: 40px; }
 body.touch #panel { padding-right: max(10px, env(safe-area-inset-right)); }
 body.touch #build-tools button { padding: 6px 4px; }
-body.touch #tools .tool { height: 34px; }
+body.touch #tools .tool { height: 42px; }
 body.touch .setting { min-height: 52px; }
 body.touch #book .turn { width: 60px; height: 50px; }
 body.touch #book .say, body.touch #book .bin { width: 40px; height: 40px; }

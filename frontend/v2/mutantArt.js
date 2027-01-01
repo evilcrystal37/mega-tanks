@@ -1641,6 +1641,12 @@ export function drawMutant(c, x, y, e, t = 0) {
     c.restore();
     if (e.born > 0) { c.globalAlpha = Math.min(1, e.born); c.fillStyle = "#d9ffd2"; c.beginPath(); c.ellipse(x, y - 4, 8 * k + 2, Math.max(3, 6 * k), 0, 0, 7); c.fill(); c.globalAlpha = 1; }
     e.top = Math.round(h * k);
+    if (e.rare) for (let i = 0; i < 6; i++) { // super legendary: gold stars fly round it
+        const a = i / 6 * Math.PI * 2 + t * 1.3, s = Math.max(1, Math.min(4, k)) * (1 + Math.sin(t * 5 + i) * 0.25);
+        const X = x + Math.cos(a) * (9 * k + 5), Y = y - h * k * (0.5 + Math.sin(a * 2 + i) * 0.3) + Math.sin(a) * 3 * k;
+        c.fillStyle = i % 2 ? "#ffd23d" : "#fff3b0";
+        c.fillRect(X - s * 2, Y - s / 2, s * 4, s); c.fillRect(X - s / 2, Y - s * 2, s, s * 4); c.fillRect(X - s, Y - s, s * 2, s * 2);
+    }
 }
 
 export const MUTANT_SHAPES = { mutant: drawMutant };

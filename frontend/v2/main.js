@@ -3,7 +3,7 @@
  */
 import { AIR, B, BLOCKS, GROUPS, PALETTE, isBlock, onePerMap } from "./blocks.js";
 import { World, W, H, generateWorld, randomGround } from "./world.js";
-import { Game, WRONG_LIMIT } from "./engine.js";
+import { Game, SPELL_WAIT, WRONG_LIMIT } from "./engine.js";
 import { TREASURES, TREASURE } from "./treasures.js";
 import { DEFAULTS, applyPreset, cleanValue } from "./settings.js";
 import { settingsScreen } from "./settingsScreen.js";
@@ -27,6 +27,7 @@ const hasV1 = location.pathname.startsWith("/v2");
 const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 
 const deck = new WordDeck(Store.wordDeck(), d => Store.saveWordDeck(d)); // the mixer's words, dealt evenly from game to game
+const spellDeck = new WordDeck(Store.spellDeck(), d => Store.saveSpellDeck(d)); // and the potion portal's
 
 let screen = "title";  // title | build | play
 let touch = null;      // the stick and buttons on a phone or tablet (touch.js)
@@ -45,6 +46,7 @@ function setScreen(name) {
     edge = [0, 0];
     document.body.dataset.screen = name;
     showTreasures();
+    (name === "build" ? $("stage") : document.querySelector(".hud-left")).append($("book-slot")); // the book is there while building too, to look up recipes
     if (name === "play") pickPlayTool(HAND); // every game starts with the hand
     keys.clear();
     stroke = null;
@@ -107,7 +109,7 @@ function resumeBuild() {
 function startPlay(world, name = "") {
     keepDraft();
     source = { ...snapshot(world), name };
-    game = new Game(new World(world.cells, world.units, world.ground, world.tall), { seed: newSeed(), settings, deck });
+    game = new Game(new World(world.cells, world.units, world.ground, world.tall), { seed: newSeed(), settings, deck, spellDeck, brews: () => book.brews() });
     setScreen("play");
     if (game.player.absent) game.say("Watch them fight! Arrows move the view.");
     else if (game.battle) game.say("Fight the bad guys!");
@@ -268,11 +270,12 @@ let tab = "Build";
  * The eraser removes whatever it is drawn or dropped on. The hand moves a
  * placed creature while building, and while playing picks up creatures and
  * zombies, to drop them into the Monster Mixer. The Mixer button picks the
- * Mixer block itself, to put one on the map, and the Black Hole button the
- * black hole. One of each fits on a map.
+ * Mixer block itself, to put one on the map, the Black Hole button the black
+ * hole, and the Potion button the Potion Portal. One of each fits on a map.
  */
 const ERASER = "eraser", HAND = "hand";
-const TOOL_ROW = [ERASER, HAND, B.MIXER, B.BLACK_HOLE];
+const TOOL_ROW = [ERASER, HAND, B.MIXER, B.BLACK_HOLE, B.POTION];
+const SHORT = { [B.MIXER]: "Mixer", [B.BLACK_HOLE]: "Hole", [B.POTION]: "Potion" };
 const TOOLS = {
     [ERASER]: { name: "Eraser", desc: "Removes blocks and creatures. Draw with it or drag it.", icon: eraserIcon },
     [HAND]: { name: "Hand", desc: "Moves creatures. In a game, just drag them, into the Mixer too!", icon: handIcon },
@@ -294,14 +297,14 @@ function pageBlocks(id = tab) {
 /** The tool buttons: a row in the panel, and the hand on the play screen. */
 function makeTools() {
     $("tools").replaceChildren(...TOOL_ROW.map(id => {
-        const name = id === B.MIXER ? "Mixer" : id === B.BLACK_HOLE ? "Hole" : TOOLS[id].name;
+        const name = SHORT[id] ?? TOOLS[id].name;
         const b = el("button", { type: "button", className: "tool", title: info(id).name, onclick: () => pick(id) }, icon(id), el("span", { textContent: name }));
         b.dataset.tool = id;
         b.setAttribute("aria-label", info(id).name);
         if (isBlock(id)) b.addEventListener("pointerdown", ev => { if (ev.button === 0) { ev.preventDefault(); pick(id); startDrag(ev, id); } }); // drag it out like a block
         return b;
     }));
-    for (const [key, id, say] of [["play-eraser", ERASER, "Click what should go away!"], ["play-hand", HAND, "Drag a monster with the mouse!"], ["play-hole", B.BLACK_HOLE, "Click where the black hole goes!"]]) {
+    for (const [key, id, say] of [["play-eraser", ERASER, "Click what should go away!"], ["play-hand", HAND, "Drag a monster with the mouse!"], ["play-hole", B.BLACK_HOLE, "Click where the black hole goes!"], ["play-potion", B.POTION, "Click where the potion portal goes!"]]) {
         const b = $(key);
         b.replaceChildren(icon(id));
         b.dataset.tool = id;
@@ -309,12 +312,12 @@ function makeTools() {
     }
 }
 
-/** The tool the mouse is in a game: the hand (the start of every game), the eraser or the black hole. */
+/** The tool the mouse is in a game: the hand (the start of every game), the eraser, the black hole or the potion portal. */
 let playTool = HAND;
 function pickPlayTool(id) {
     playTool = id;
     for (const b of $("play-tool-row").children) b.setAttribute("aria-pressed", String(b.dataset.tool === String(id)));
-    document.body.dataset.playTool = id === HAND ? "hand" : id === ERASER ? "eraser" : "hole";
+    document.body.dataset.playTool = id === HAND ? "hand" : id === ERASER ? "eraser" : "place";
 }
 /** The eraser in a game: whatever is under the mouse goes. */
 function playErase(ev) {
@@ -499,7 +502,7 @@ function endDrag() { drag = null; $("drag-icon").classList.remove("on"); }
 
 /** The hand picks up any block, while building and in a game. Dropping it is in pointerup. */
 /**
- * The cell of the black hole or the mixer if (clientX, clientY) is anywhere on
+ * The cell of the black hole, the mixer or the potion portal if (clientX, clientY) is anywhere on
  * its picture, which is bigger than its one cell: the hole's disc, the whole
  * machine. Otherwise the cell under the mouse.
  */
@@ -508,8 +511,7 @@ function cellUnder(ev) {
     if (!cell || !w || game.world.get(cell.x, cell.y) > AIR) return cell;
     const h = game.hole();
     if (h && Math.hypot(w.x - h.x, (w.y - h.y) / 0.8) < 1.6) return { x: Math.floor(h.x), y: Math.floor(h.y) };
-    const m = game.mixer;
-    if (m && game.world.get(Math.floor(m.x), Math.floor(m.y)) > AIR) {
+    for (const m of [game.mixer, game.potion]) if (m && game.world.get(Math.floor(m.x), Math.floor(m.y)) > AIR) {
         const a = Renderer.machineAt(m);
         if (w.x * T >= a.x && w.x * T <= a.x + MACHINE_W && w.y * T >= a.y && w.y * T <= a.y + MACHINE_H) return { x: Math.floor(m.x), y: Math.floor(m.y) };
     }
@@ -530,8 +532,13 @@ function liftBlock(ev) {
 /** Put a carried block down: into the mixer if it is let go on it, or on the map, or back where it came from. */
 function putBlockDown(cell, ev) {
     const { id, from } = drag, w = ev && screen === "play" && renderer.worldAt(ev.clientX, ev.clientY);
-    const mw = w && renderer.mixerAt(ev.clientX, ev.clientY);
-    if (w && (game.recycleBlock(id, w.x, w.y, { x: from.x + 0.5, y: from.y + 0.5 }) || game.feedBlock(id, mw.x, mw.y, { x: from.x + 0.5, y: from.y + 0.5 }))) return;
+    if (w) {
+        const mw = renderer.mixerAt(ev.clientX, ev.clientY), pw = renderer.potionAt(ev.clientX, ev.clientY), was = { x: from.x + 0.5, y: from.y + 0.5 };
+        if (game.recycleBlock(id, w.x, w.y, was)) return;
+        const brewed = game.feedPotionBlock(id, pw.x, pw.y, was);
+        if (brewed === "in" || (!brewed && game.feedBlock(id, mw.x, mw.y, was))) return;
+        if (brewed === "no") cell = null; // not in the recipe: back where it was
+    }
     if (!(cell && game.putBlock(cell.x, cell.y, id))) game.putBlock(from.x, from.y, id);
 }
 
@@ -575,7 +582,7 @@ function mixerHint() {
     const m = game?.mixer;
     if (screen !== "play" || !m || !active()) return null;
     const w = mouse && renderer.mixerAt(mouse.x, mouse.y);
-    const near = p => p && Math.abs(p.x - m.x) < 4.5 && p.y > m.y - 7 && p.y < m.y + 3.5;
+    const near = p => closeTo(m, p);
     const room = !m.sound && !(m.mixT > 0) && !(m.alarmT > 0) && m.slots.length < m.need;
     let at = null;
     if (holding && holding.type !== "mutant" && holding.type !== "legend") at = holding;
@@ -586,12 +593,23 @@ function mixerHint() {
     return room && near(at) ? "near" : null;
 }
 
+/** The same for the potion portal, which also takes mixed monsters. It does not tell whether the thing fits the recipe. */
+function potionHint() {
+    const p = game?.potion;
+    if (screen !== "play" || !p || !active() || p.word || p.brewT > 0) return null;
+    const at = holding && holding.type !== "legend" ? holding : drag?.block && !onePerMap(drag.id) && mouse ? renderer.potionAt(mouse.x, mouse.y) : null;
+    return !at ? null : game.canBrew(at.x, at.y) ? "in" : closeTo(p, at) ? "near" : null;
+}
+/** Is a point (in tiles) within a few tiles of a machine? */
+const closeTo = (m, p) => !!p && Math.abs(p.x - m.x) < 4.5 && p.y > m.y - 7 && p.y < m.y + 3.5;
+
 function landingHint() {
     if (screen !== "play" || !active()) return null;
     if (holding && mouse && book.canSave(holding) && book.over(mouse.x, mouse.y)) return null; // over the book: it goes in there
     if (holding) {
         const e = holding, d = UNIT[e.type];
         if (e.type !== "mutant" && e.type !== "legend" && game.canFeed(e.x, e.y)) return null;
+        if (e.type !== "legend" && game.canBrew(e.x, e.y)) return null;
         const bad = d?.habitat && !fitsHabitat(d, game.world.get(Math.floor(e.x), Math.floor(e.y)));
         const spot = (bad ? null : game.freeSpot(e.x, e.y, e, 3)) ?? e.held; // as game.drop decides
         return spot && { kind: "spot", x: spot.x, y: spot.y, r: Math.max(0.45, (e.rad ?? 0.3) + 0.2) };
@@ -599,6 +617,8 @@ function landingHint() {
     if (drag?.block && drag.from && mouse) {
         const w = renderer.mixerAt(mouse.x, mouse.y);
         if (w && !onePerMap(drag.id) && game.canFeed(w.x, w.y)) return null;
+        const pw = renderer.potionAt(mouse.x, mouse.y);
+        if (pw && !onePerMap(drag.id) && game.canBrew(pw.x, pw.y)) return null;
         const cell = renderer.cellAt(mouse.x, mouse.y);
         let at = cell, level = cell ? game.landLevel(cell.x, cell.y, drag.id) : -1, blocked = null;
         if (level < 0) { // taken: a red mark where the mouse is, and the yellow one where it goes back to
@@ -765,6 +785,72 @@ function dropGem(ev) {
     else if (game.mixer && w) banner("Drop it into the mixer's funnel!");
 }
 
+// ── The Potion Portal ─────────────────────────────────────────────────
+
+/** The portal says the word of its spell. */
+function saySpell(delay = 0) {
+    const word = game.potion?.word;
+    if (!word) return;
+    heard.push(word);
+    game.keepWarm();
+    playClip(clipPath(word), delay);
+}
+
+/** A click on the jar: it says its word again. Before that, a click on its neck or the pictures over it gives the last ingredient back. */
+function potionClick(ev) {
+    const m = game.potion, w = m && screen === "play" && renderer.potionAt(ev.clientX, ev.clientY);
+    if (!w || !m.slots.length) return false;
+    const a = Renderer.machineAt(m);
+    if (w.x * T < a.x || w.x * T > a.x + MACHINE_W || w.y * T < a.y - 14 || w.y * T > a.y + MACHINE_H) return false;
+    if (m.word) { saySpell(); focusSpell(); return true; }
+    return w.y * T < a.y + 26 && !(m.brewT > 0) && !!game.unstir();
+}
+
+const spellBox = $("spell"), spellInput = $("spell-word");
+let spellFor = null; // the word the box was opened for
+function focusSpell() { keys.clear(); spellInput.focus({ preventScroll: true }); }
+/** The box to write the spell in: there while the portal waits for its word. */
+function updateSpell() {
+    const word = (screen === "play" && active() && game.potion?.word) || null;
+    if (word !== spellFor) {
+        const again = word && word === spellBox.dataset.last; // only hidden for a moment, by the book
+        spellFor = word;
+        spellBox.classList.toggle("on", !!word);
+        if (word) {
+            if (!again) spellInput.value = "";
+            spellBox.dataset.last = word;
+            spellBox.classList.toggle("low", !document.body.classList.contains("touch") && game.potion.y * T - MACHINE_H < renderer.cam.y); // the jar is high on the screen: the box goes below it (not under a phone's keyboard)
+            spellInput.maxLength = word.length;
+            spellInput.placeholder = "_".repeat(word.length); // how many letters to write
+            focusSpell();
+        } else if (document.activeElement && spellBox.contains(document.activeElement)) document.activeElement.blur();
+    }
+    if (!word) return;
+    // No hurry while the player is at the box: the wait only runs once the typing cursor and the mouse have both left it.
+    const here = spellBox.contains(document.activeElement) || spellBox.matches(":hover");
+    if (here) game.keepWarm();
+    spellBox.classList.toggle("waiting", !here);
+    $("spell-bar").style.transform = `scaleX(${Math.max(0, game.potion.idleT / SPELL_WAIT)})`;
+}
+spellInput.addEventListener("input", () => {
+    const text = spellInput.value.replace(/[^a-z]/gi, "");
+    if (text !== spellInput.value) spellInput.value = text;
+    game.keepWarm();
+    game.castSpell(text); // the right word works at once; anything else does nothing
+});
+spellBox.addEventListener("submit", ev => ev.preventDefault());
+$("spell-say").onclick = () => { unlockSound(); saySpell(); focusSpell(); };
+
+/** What the portal did this frame, heard and told. */
+function hearPotion(fx) {
+    for (const f of fx) {
+        if (f.t === "potion-add") { $("banner").classList.remove("show"); bannerT = 0; } // it fits: an old "not that one" goes
+        else if (f.t === "potion-ready") { spellBox.dataset.last = ""; saySpell(0.7); }
+        else if (f.t === "potion-no") banner(!f.known ? "Keep a mixed monster in your Monster Book first!" : f.first ? "No recipe starts with that. Look in your Monster Book!" : "That does not come next. Look in your Monster Book!", "bad");
+        else if (f.t === "potion-cold") banner("The potion went cold! Start again.", "bad");
+    }
+}
+
 let holeSaid = false; // one "Gulp!" banner at a time
 /** What the mixer and the black hole did this frame, heard. */
 function hearMixer(fx) {
@@ -781,6 +867,7 @@ function hearMixer(fx) {
         else if (f.t === "coin-wrong") banner(f.wrong < WRONG_LIMIT ? "Wrong coin! Try again." : "Wrong again! Out they come!", "bad");
         else if (f.t === "mutant") {
             speak(`${f.name}!`, f.team === "bad" ? 0.1 : 0.6, 0.5); // a roar, after the bang
+            if (f.brewed) { banner(f.team === "bad" ? `The potion worked! Watch out, ${f.name} is back!` : `The potion worked! ${f.name} is back!`, f.team === "bad" ? "bad" : "good"); continue; }
             if (f.legend) { banner(`A LEGEND! The ${f.name} is your friend! Press E by it to ride!`, "good"); continue; }
             banner(f.team === "bad" ? `Oh no! ${f.name} is evil!` : `${f.name} is your friend! Walk up and press E to ride it!`, f.team === "bad" ? "bad" : "good");
         }
@@ -857,13 +944,13 @@ view.addEventListener("pointerdown", ev => {
     if (document.activeElement !== document.body) document.activeElement.blur();
     if (ev.button === 0 && screen === "play" && active()) {
         if (playTool === ERASER) { playErase(ev); erasing = true; return; } // held down, it sweeps
-        if (playTool === B.BLACK_HOLE) {
+        if (playTool === B.BLACK_HOLE || playTool === B.POTION) {
             const cell = renderer.cellAt(ev.clientX, ev.clientY);
-            if (cell && game.moveHole(cell.x, cell.y)) pickPlayTool(HAND); // put down: back to the hand
+            if (cell && game.moveTool(cell.x, cell.y, playTool)) pickPlayTool(HAND); // put down: back to the hand
             else banner("Find an empty spot for it!");
             return;
         }
-        if (rideClick(ev) || mixerClick(ev)) return;
+        if (rideClick(ev) || mixerClick(ev) || potionClick(ev)) return;
         grabCreature(ev);
         if (ev.pointerType === "touch" && !holding && !drag) fingerLook(ev); // nothing picked up: the finger drags the view round
         return;
@@ -967,7 +1054,8 @@ const HELD = new Set([...Object.keys(MOVE), "Space", "KeyX", "KeyF", "KeyC", "Ke
 window.addEventListener("keydown", ev => {
     unlockSound();
     if (ev.target instanceof HTMLInputElement && ev.target.type !== "range") {
-        if (ev.code === "Enter" || ev.code === "Escape") ev.target.blur();
+        if (ev.target === spellInput && ev.repeat && ev.key.length === 1) ev.preventDefault(); // a walking key still held down does not write
+        if (ev.code === "Escape" || (ev.code === "Enter" && ev.target !== spellInput)) ev.target.blur();
         return;
     }
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
@@ -1209,7 +1297,7 @@ function frame(now) {
         if (settings.banners) for (const f of game.fx) if (f.t === "banner") banner(f.text, f.tone);
         renderer.effects(game.fx);
         if (screen !== "title") playEffects(game.fx);
-        if (screen === "play") { hearMixer(game.fx); hearRide(game.fx); }
+        if (screen === "play") { hearMixer(game.fx); hearPotion(game.fx); hearRide(game.fx); }
         game.fx.length = 0;
         if ((game.state === "lost" || game.state === "won") && !menuName) openMenu("end");
     }
@@ -1227,6 +1315,8 @@ function frame(now) {
     hover = screen === "play" && active() && !holding && !drag && !coin && !gem && playTool === HAND && mouse ? grabbable(mouse.x, mouse.y) : null;
     document.body.classList.toggle("can-grab", !!hover);
     if (game?.mixer) game.mixer.hint = mixerHint();
+    if (game?.potion) game.potion.hint = potionHint();
+    updateSpell();
     touch.show({ playing: screen === "play" && active() && !paused, canRide: screen === "play" && !!game?.rideTarget?.(), riding: !!game?.player?.riding });
     try { renderer.draw(game, paused ? 0 : dt, { ghost, landing, hover, drift: screen === "title" }); }
     catch (err) { console.error(err); renderer.c.reset?.(); } // one bad frame is dropped; the next starts clean instead of the screen staying blank

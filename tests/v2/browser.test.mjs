@@ -473,14 +473,14 @@ v2("the black hole pulls a cow in, recycles a dog dropped on it, and gives out a
     await p.shot("treasure-collected");
 });
 
-v2("in a game the small toolbox has the eraser, the hand and the black hole", async p => {
+v2("in a game the small toolbox has the eraser, the hand, the black hole and the potion portal", async p => {
     await p.click(button("Build"));
     await p.ev("v2.game.world.restore(new Uint8Array(v2.game.world.cells.length), []), 0");
     await dragBlock(p, "hero", 0, 5);
     await dragBlock(p, "cow", -6, 0);
     await dragBlock(p, 1, 6, 0); // a block to erase
     await p.click(button("Play"));
-    assert.deepEqual(await p.ev("[...document.querySelectorAll('#play-tool-row button')].map(b => [b.id, b.getBoundingClientRect().width])"), [["play-eraser", 26], ["play-hand", 26], ["play-hole", 26]]);
+    assert.deepEqual(await p.ev("[...document.querySelectorAll('#play-tool-row button')].map(b => [b.id, b.getBoundingClientRect().width])"), [["play-eraser", 26], ["play-hand", 26], ["play-hole", 26], ["play-potion", 26]]);
     assert.equal(await p.ev("document.getElementById('play-hand').getAttribute('aria-pressed')"), "true", "a game starts with the hand");
     const cow = await p.ev("(() => { const e = v2.game.creatures.find(c => c.type === 'cow'); return [e.x, e.y - 0.4]; })()");
     const brick = await p.ev("(() => { const i = v2.game.world.cells.findIndex(id => id === 1); return [i % v2.W + 0.5, Math.floor(i / v2.W) + 0.5]; })()");
@@ -597,7 +597,7 @@ v2("the hand moves creatures; in a game it feeds the Monster Mixer, which wants 
     await p.click(button("Build"));
     await p.ev("v2.game.world.restore(new Uint8Array(v2.game.world.cells.length), []), 0");
     await p.ev("window.said = [], speechSynthesis.speak = u => said.push(u.text), v2.settings.sound = true, 0");
-    assert.deepEqual(await p.ev("[...document.querySelectorAll('#tools button')].map(b => b.dataset.tool)"), ["eraser", "hand", String(MIXER), String(HOLE)]);
+    assert.deepEqual(await p.ev("[...document.querySelectorAll('#tools button')].map(b => b.dataset.tool)"), ["eraser", "hand", String(MIXER), String(HOLE), "82"]);
     assert.ok(await p.ev(`v2.showTab("Magic"), !document.querySelector('#block-list [data-block="${MIXER}"]')`), "the mixer is not on the Magic page");
     // While building, the hand lifts a placed cow and puts it somewhere else.
     await dragBlock(p, "cow", 2, 2);
@@ -658,6 +658,8 @@ v2("the hand moves creatures; in a game it feeds the Monster Mixer, which wants 
     const tree = await p.ev(`(() => { const w = v2.game.world, r = v2.renderer, b = r.el.getBoundingClientRect();
         const seen = (x, y) => { // on the screen, and not under the book's icon or the tools
             const X = b.left + ((x + 0.5) * 16 - r.ox) * r.scale, Y = b.top + ((y + 0.5) * 16 - r.oy) * r.scale;
+            const edge = 70, s = document.getElementById('stage').getBoundingClientRect(); // nearer to an edge the mouse scrolls the map, and the places worked out here would move
+            if (X < s.left + edge || X > s.right - edge || Y < s.top + edge || Y > s.bottom - edge) return false;
             return r.cellAt(X, Y)?.x === x && document.elementFromPoint(X, Y) === r.el;
         };
         for (let y = 1; y < v2.H - 1; y++) for (let x = 1; x < v2.W - 4; x++) if (seen(x, y) && seen(x + 3, y) && w.get(x, y) === 0 && w.get(x + 3, y) === 0 && !w.unitAt(x, y) && !w.unitAt(x + 3, y) && ![v2.game.player, ...v2.game.zombies, ...v2.game.creatures].some(e => Math.abs(e.x - x - 2) < 6 + (e.size ?? 1) && Math.abs(e.y - y) < 6 + 2 * (e.size ?? 1))) { w.set(x, y, 9); return [x, y]; } })()`);
@@ -1163,6 +1165,156 @@ v2("on an iPhone names are said with the game's own sound, never the phone's voi
     await p.until("made.length === 2 && v2.soundRuns()", 3000);
     assert.ok(await p.ev("import('./sound.js').then(m => m.playClip('sounds/ab.m4a'))"), "and it plays");
 }, { width: 844, height: 390, touch: true, scale: 1 });
+
+/** Put monsters made in the mixer into the book, one of them with a recipe of four different blocks, the last one super legendary. Resolves to that one: its page, name and blocks. */
+const fillBook = p => p.ev(`(async () => {
+    const { Game } = await import("./engine.js"), { World } = await import("./world.js"), { pageOf } = await import("./bookPages.js"), { isSuper, withRecipes } = await import("./potions.js");
+    const make = seed => {
+        const w = new World(); w.set(30, 20, ${MIXER});
+        const g = new Game(w, { seed }); g.mixer.slots = [{ kind: "creature", type: ["cow", "dragon", "spider"][seed % 3], team: "good" }, { kind: "block", type: 17, team: "good" }];
+        return g.spawnMutant();
+    };
+    const easy = c => { const [{ recipe: r }] = withRecipes([pageOf(c)]); return c.team === "good" && c.size < 2 && r.length === 4 && new Set(r).size === 4 && r.every(k => /^b:/.test(k) && !/:(15|16|17|52)$/.test(k)) && r; }; // no lava, spikes, TNT or portals
+    for (let seed = 1; seed < 24; seed++) v2.book.add(make(seed));
+    let seed = 24; while (!easy(make(seed))) seed++;
+    const c = make(seed);
+    v2.book.add(c);
+    const at = v2.book.pages.length - 1;
+    while (!isSuper(make(seed))) seed++;
+    v2.book.add(make(seed));
+    v2.book.close();
+    return { at, name: c.name, ids: easy(c).map(k => +k.slice(2)) };
+})()`);
+
+v2("the book shows a potion recipe; the Potion Portal brews it from things dropped in, and the written spell brings the monster back", async p => {
+    await p.ev("localStorage.removeItem('mega_zombies_v2'), 0");
+    await p.click(button("Build"));
+    await p.ev("v2.game.world.restore(new Uint8Array(v2.game.world.cells.length), []), 0");
+    await dragBlock(p, "hero", 0, 5);
+    const pick = await fillBook(p);
+    // The book is there while building too, with the recipe on the right page.
+    await p.until("!v2.paused");
+    await p.click("document.getElementById('book-btn')");
+    assert.ok(await p.ev("v2.book.isOpen && v2.paused"));
+    await p.ev(`v2.book.open(${pick.at}), 0`);
+    assert.equal(await p.ev("document.querySelectorAll('#book .recipe .step').length"), 4);
+    assert.deepEqual(await p.ev("[...document.querySelectorAll('#book .recipe .step')].map(b => +b.dataset.key.slice(2))"), pick.ids);
+    await sleep(400); await p.shot("book-recipe");
+    // A super legendary one needs a monster; a click on that one opens its page, which cannot be taken out.
+    const top = await p.ev("v2.book.pages.length - 1");
+    await p.ev(`v2.book.open(${top}), 0`);
+    await sleep(100); await p.shot("book-recipe-super");
+    await p.click("document.querySelector('#book .step.monster')");
+    assert.ok(await p.ev(`v2.book.index < ${top}`), "its page");
+    const n = await p.ev("v2.book.pages.length");
+    await p.click("document.querySelector('#book .bin')"); await p.click("document.querySelector('#book .ask .yes')");
+    assert.equal(await p.ev("v2.book.pages.length"), n);
+    assert.match(await p.ev("document.getElementById('banner').textContent"), /needs it/);
+    await p.press("Escape");
+    await p.until("!v2.book.isOpen && !v2.paused");
+    // Opened again it is on the page it was left on, also after the page is loaded anew.
+    const left = await p.ev("v2.book.index");
+    assert.ok(left < await p.ev("v2.book.pages.length - 1"));
+    await p.click("document.getElementById('book-btn')");
+    assert.equal(await p.ev("v2.book.index"), left);
+    await p.press("Escape");
+    await p.until("!v2.book.isOpen && !v2.paused");
+    assert.equal(await p.ev("import('./store.js').then(m => m.Store.bookAt())"), left);
+    for (const [i, id] of pick.ids.entries()) await p.ev(`v2.game.world.set(Math.floor(v2.game.player.x) - 6 + ${i * 2}, Math.floor(v2.game.player.y) + 2, ${id}), 0`);
+    await p.shot("potion-build");
+    await p.click(button("Play"));
+    await p.until("v2.screen === 'play'");
+    await p.ev("Object.assign(v2.game, { spawnT: 1e9, creatureT: 1e9, weatherT: 1e9, phaseT: 1e9 }), v2.game.player.safe = 1e9, 0");
+    // Placed in the game with its tool, then the hand is back.
+    await sleep(300); await settle(p);
+    await p.click("document.getElementById('play-potion')");
+    const spot = await p.ev("[Math.floor(v2.game.player.x) + 1, Math.floor(v2.game.player.y) - 3]"), at = await p.ev(screenAt(spot[0] + 0.5, spot[1] + 0.5));
+    await p.mouse("mouseMoved", at); await p.mouse("mousePressed", at, "left", 1); await p.mouse("mouseReleased", at, "left", 0);
+    await p.until("v2.game.potion");
+    assert.equal(await p.ev("document.body.dataset.playTool"), "hand");
+    await sleep(300); await p.shot("potion-empty");
+    const where = id => p.ev(`(() => { const i = v2.game.world.cells.indexOf(${id}); return [i % v2.W + 0.5, Math.floor(i / v2.W) + 0.5]; })()`);
+    const jar = await p.ev("[v2.game.potion.x, v2.game.potion.y - 1.5]");
+    const drop = async id => { const w = await where(id); await dragFromTo(p, await p.ev(screenAt(w[0], w[1])), await p.ev(screenAt(jar[0], jar[1]))); };
+    // The wrong thing first: not taken, and back on its place.
+    const before = await where(pick.ids[2]);
+    await drop(pick.ids[2]);
+    await p.until("/recipe|next/.test(document.getElementById('banner').textContent)");
+    assert.equal(await p.ev("v2.game.potion.slots.length"), 0);
+    assert.deepEqual(await where(pick.ids[2]), before);
+    for (const [i, id] of pick.ids.entries()) {
+        assert.equal(await p.ev("!!document.querySelector('#spell.on')"), false);
+        await drop(id);
+        await p.until(`v2.game.potion.slots.length === ${i + 1}`);
+        if (i === 1) { await sleep(700); await p.shot("potion-two"); }
+    }
+    await p.until("document.querySelector('#spell.on') && document.activeElement.id === 'spell-word'");
+    const word = await p.ev("v2.game.potion.word");
+    assert.equal(await p.ev("v2.heard.at(-1)"), word, "the word is said");
+    await sleep(900); await p.shot("potion-ready");
+    const said = await p.ev("v2.heard.length");
+    await p.click("document.getElementById('spell-say')");
+    assert.equal(await p.ev("v2.heard.length"), said + 1, "the speaker says it again");
+    const px = await p.ev("v2.game.player.x");
+    const type = async text => { for (const ch of text) { await p.send("Input.dispatchKeyEvent", { type: "keyDown", code: `Key${ch.toUpperCase()}`, key: ch, text: ch }); await p.send("Input.dispatchKeyEvent", { type: "keyUp", code: `Key${ch.toUpperCase()}`, key: ch }); } };
+    await type("dad".slice(0, word.length) === word ? "mom" : "dad");
+    await sleep(200);
+    assert.equal(await p.ev("v2.game.potion.word"), word, "a wrong word does nothing");
+    assert.equal(await p.ev("v2.game.player.x"), px, "letters do not walk the hero");
+    for (let i = 0; i < 3; i++) await p.send("Input.dispatchKeyEvent", { type: "keyDown", code: "Backspace", key: "Backspace", windowsVirtualKeyCode: 8 });
+    await type(word);
+    await p.until("v2.game.potion.brewT > 0", 2000);
+    await p.until("!document.querySelector('#spell.on')");
+    await sleep(900); await p.shot("potion-cast");
+    await p.until("v2.game.creatures.some(c => c.type === 'mutant')", 4000);
+    assert.equal(await p.ev("v2.game.creatures.find(c => c.type === 'mutant').name"), pick.name);
+    assert.deepEqual(await p.ev("[v2.game.potion.slots.length, v2.game.potion.word]"), [0, null], "ready for the next recipe");
+    await sleep(500); await p.shot("potion-monster");
+});
+
+v2("in 3D the Potion Portal stands up, takes what is dropped on its picture, and goes cold after 15 seconds", async p => {
+    await p.ev("localStorage.removeItem('mega_zombies_v2'), 0");
+    await p.click(button("Build"));
+    await p.ev("v2.game.world.restore(new Uint8Array(v2.game.world.cells.length), []), 0");
+    await dragBlock(p, "hero", 0, 2);
+    await dragBlock(p, 82, 0, -1);
+    const pick = await fillBook(p);
+    await p.until("!v2.paused");
+    await p.ev("v2.settings.tilt = 30, 0");
+    await p.until("v2.renderer.in3d && v2.renderer.v3.sprites.has('potion')", 8000);
+    await p.shot("potion-build-3d");
+    await p.click(button("Play"));
+    await p.until("v2.screen === 'play' && v2.game.potion");
+    await p.ev("Object.assign(v2.game, { spawnT: 1e9, creatureT: 1e9, weatherT: 1e9, phaseT: 1e9 }), v2.game.player.safe = 1e9, 0");
+    await p.ev(`v2.game.world.set(Math.floor(v2.game.potion.x) + 4, Math.floor(v2.game.potion.y) + 2, ${pick.ids[0]}), 0`);
+    await sleep(500); await settle(p);
+    const on = (x, y, up = 0) => p.ev(`(async () => { const THREE = await import("./lib/three.module.js"), v = v2.renderer.v3, q = new THREE.Vector3(${x}, ${up}, ${y}).project(v.camera), r = v.el.getBoundingClientRect(); return [r.left + (q.x + 1) / 2 * r.width, r.top + (1 - q.y) / 2 * r.height]; })()`);
+    const m = await p.ev("[v2.game.potion.x, v2.game.potion.y]");
+    const from = await on(m[0] + 4, m[1] + 2, 0.5), to = await on(m[0], m[1], 2);
+    await p.mouse("mouseMoved", from); await p.mouse("mousePressed", from, "left", 1);
+    await p.mouse("mouseMoved", [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], "left", 1); await p.mouse("mouseMoved", to, "left", 1);
+    await sleep(150);
+    assert.equal(await p.ev("v2.game.potion.hint"), "in", "it lights up");
+    await p.shot("potion-hint-3d");
+    await p.mouse("mouseReleased", to, "left", 0);
+    await p.until("v2.game.potion.slots.length === 1", 2000);
+    await p.ev(`[${pick.ids}].slice(1).forEach(id => v2.game.feedPotionBlock(id, v2.game.potion.x, v2.game.potion.y)), 0`);
+    await p.until("document.querySelector('#spell.on')");
+    await sleep(700); await p.shot("potion-ready-3d");
+    // The typing cursor is in the box: no countdown. It starts once the player clicks away, and stops when they come back.
+    await p.ev("v2.game.potion.idleT = 0.5, 0"); await sleep(900);
+    assert.ok(await p.ev("v2.game.potion.word && v2.game.potion.idleT > 14.5 && !document.querySelector('#spell.waiting')"), "no countdown at the box");
+    await p.ev("document.activeElement.blur()");
+    await p.until("document.querySelector('#spell.waiting') && v2.game.potion.idleT < 14.5", 4000);
+    await p.click("document.getElementById('spell-word')");
+    await p.until("!document.querySelector('#spell.waiting') && v2.game.potion.idleT > 14.5", 2000);
+    await p.mouse("mouseMoved", to); await p.ev("document.activeElement.blur()");
+    await p.until("document.querySelector('#spell.waiting')", 2000);
+    await p.ev("v2.game.potion.idleT = 0.1, 0");
+    await p.until("!v2.game.potion.word && !document.querySelector('#spell.on')", 2000);
+    await p.until("document.getElementById('banner').textContent.includes('cold')");
+    assert.equal(await p.ev("v2.game.creatures.some(c => c.type === 'mutant')"), false);
+});
 
 test("every name the game can say has its recording", async () => {
     const { existsSync } = await import("node:fs"), { ALL_PIECES, PIECES, WORDS } = await import("./words.mjs"), made = await import("../../frontend/v2/words.js"), { wordPath } = await import("../../frontend/v2/voice.js");

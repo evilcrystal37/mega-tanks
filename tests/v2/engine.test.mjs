@@ -1205,13 +1205,13 @@ test("in a game the eraser takes away a creature or a block, never the hero; the
     assert.equal(g.world.get(10, 10), AIR, "the brick went");
     assert.equal(g.eraseAt(30.5, 30.2), false, "never the hero");
     assert.ok(!g.player.dead);
-    assert.ok(g.moveHole(5, 5));
+    assert.ok(g.moveTool(5, 5));
     assert.equal(g.world.get(5, 5), B.BLACK_HOLE);
-    assert.ok(g.moveHole(40, 8), "it moves");
+    assert.ok(g.moveTool(40, 8), "it moves");
     assert.equal(g.world.get(5, 5), AIR);
     assert.equal(g.world.cells.filter(id => id === B.BLACK_HOLE).length, 1);
     g.world.set(20, 20, B.OBSIDIAN);
-    assert.equal(g.moveHole(20, 20), false, "only on an empty spot");
+    assert.equal(g.moveTool(20, 20), false, "only on an empty spot");
     assert.equal(g.world.get(40, 8), B.BLACK_HOLE, "the old one stays");
 });
 

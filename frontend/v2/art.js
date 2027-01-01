@@ -9,6 +9,7 @@ import { MUTANT_SHAPES } from "./mutantArt.js";
 import { B, BLOCKS } from "./blocks.js";
 import { TREASURE } from "./treasures.js";
 import { W, H, makeRng } from "./world.js";
+import { monsterKey } from "./potions.js";
 
 export const T = 16;
 export const RISE = 10;
@@ -327,6 +328,7 @@ function makeBlocks() {
     img[B.TILES] = flat(c => { for (let y = 0; y < T; y += 4) for (let x = 0; x < T; x += 4) rect(c, (x + y) % 8 ? "#2b2b30" : "#f4f1ea", x, y, 4, 4); });
 
     img[B.MIXER] = machineImage(2, "#6a4f8c");
+    { const [g, c] = canvas(MACHINE_W, MACHINE_H); drawPotion(c, 0, 0, { t: 0.4 }); img[B.POTION] = g; }
     return img;
 }
 
@@ -422,6 +424,112 @@ export function drawMachine(c, x, y, n, color, st = {}) {
 }
 
 function machineImage(n, color) { const [g, c] = canvas(MACHINE_W, MACHINE_H); drawMachine(c, 0, 0, n, color, { t: 0.4 }); return g; }
+
+// ── The Potion Portal ─────────────────────────────────────────────────
+// A round glass flask on a stone stand, as big as the mixer. Clear water
+// bubbles in it; every ingredient fills it higher and swirls its own colour in.
+
+const FLASK = { x: 24, y: 41, r: 17, neck: 7, top: 11 };
+/** Half the flask's width inside at height `y`, in its own pixels; 0 outside it. */
+const flaskWide = y => {
+    const d = Math.abs(y - FLASK.y), bulb = d < FLASK.r ? Math.sqrt(FLASK.r ** 2 - d * d) : 0;
+    return Math.round(Math.max(bulb, y >= FLASK.top && y < FLASK.y ? FLASK.neck : 0));
+};
+const potionColors = new Map();
+/** The colour an ingredient gives the potion: a block its own, a monster always the same bright one. */
+function potionColor(key) {
+    if (!potionColors.has(key)) {
+        let n = 7;
+        for (const ch of key) n = (n * 31 + ch.charCodeAt(0)) % 360;
+        potionColors.set(key, key.startsWith("b:") ? BLOCKS[key.slice(2)].color : `hsl(${n} 80% 55%)`);
+    }
+    return potionColors.get(key);
+}
+
+/**
+ * Draw the portal with its top-left corner at (x, y).
+ * st: t (seconds), keys (the ingredients so far), ready (it waits for the spell),
+ * brew (0..1 while the monster is coming), bad (the last thing did not fit).
+ */
+export function drawPotion(c, x, y, st = {}) {
+    const t = st.t ?? 0, colors = (st.keys ?? []).map(potionColor), brew = st.brew ?? 0, wild = !!st.ready || brew > 0, out = "#120c0a";
+    const R = (col, X, Y, w, h) => { c.fillStyle = col; c.fillRect(x + X, y + Y, w, h); };
+    const ring = front => { // the portal's ring of light turns round the stand: its far half behind, its near half in front
+        for (let i = 0; i < 22; i++) {
+            const a = i / 22 * Math.PI * 2 + t * (wild ? 3.2 : 0.8);
+            if (Math.sin(a) > 0 !== front) continue;
+            R(i % 2 ? "#ffd23d" : colors[i % (colors.length || 1)] ?? "#8ff0ff", Math.round(23 + Math.cos(a) * 21), Math.round(59 + Math.sin(a) * 4), 2, 2);
+        }
+    };
+    if (wild) { // light spills out of it
+        const glow = c.createRadialGradient(x + 24, y + 40, 6, x + 24, y + 40, 34);
+        glow.addColorStop(0, `hsl(${(t * 140) % 360} 95% 70% / ${0.5 + Math.sin(t * 9) * 0.15})`); glow.addColorStop(1, "hsl(0 0% 100% / 0)");
+        c.fillStyle = glow; c.fillRect(x - 10, y + 6, 68, 68);
+    }
+    // the stand
+    R(out, 7, 58, 34, 10); R("#55506a", 8, 59, 32, 8); R("#7d7796", 8, 59, 32, 2); R("#3a3650", 8, 65, 32, 2);
+    for (let i = 0; i < 4; i++) { const on = wild ? Math.floor(t * 10 + i) % 2 : i < colors.length; R(on ? "#ffe27a" : "#26223a", 12 + i * 7, 62, 3, 2); }
+    ring(false);
+    // the glass and what is in it
+    const level = Math.round(44 - Math.min(5, colors.length) * 2.6 - (wild ? 3 : 0) - brew * 12 + Math.sin(t * (wild ? 17 : 2.2)) * (wild ? 1.6 : 0.6));
+    for (let Y = FLASK.top; Y < FLASK.y + FLASK.r; Y++) {
+        const w = flaskWide(Y);
+        R(out, 24 - w - 2, Y, w * 2 + 4, 1);
+        R("#dff8ff", 24 - w - 1, Y, w * 2 + 2, 1);
+        R("#1d3a4a", 24 - w, Y, w * 2, 1);
+        if (Y < level) continue;
+        if (!colors.length) { R("#9fe2f2", 24 - w, Y, w * 2, 1); R("#c9f3fb", 24 - w, Y, Math.round(w * 0.6), 1); continue; }
+        // The colours wind round each other; the newest one is strongest near the top.
+        const turn = Math.sin(Y * 0.45 + t * (wild ? 9 : 1.6)), last = colors.length - 1;
+        const pick = k => colors[Math.max(0, last - Math.floor((Y - level) / 5 + k) % colors.length)];
+        const cut = Math.round(24 - w + w * 2 * (0.5 + turn * 0.3));
+        R(pick(0), 24 - w, Y, cut - (24 - w), 1); R(pick(1), cut, Y, 24 + w - cut, 1);
+        if (Math.abs(turn) > 0.8) R("rgba(255,255,255,.35)", cut - 2, Y, 4, 1);
+    }
+    { const w = flaskWide(level); R("rgba(255,255,255,.75)", 24 - w, level, w * 2, 1); }
+    for (let k = 0; k < (wild ? 18 : 7); k++) { // bubbles rise, and burst at the top
+        const speed = wild ? 46 : 8 + k % 3 * 3, high = 57 - level, up = (t * speed + k * 7.3) % high, Y = Math.round(57 - up), w = flaskWide(Y) - 3;
+        if (w < 1) continue;
+        const X = Math.round(24 + Math.sin(k * 2.4 + t * (wild ? 4 : 0.7)) * w), big = k % 3 === 0 ? 3 : 2;
+        R("rgba(255,255,255,.85)", X, Y, big, big); if (big > 2) R("rgba(120,200,220,.7)", X + 1, Y + 1, 1, 1);
+    }
+    // light on the glass, then its rim
+    R("rgba(255,255,255,.75)", 12, 33, 2, 9); R("rgba(255,255,255,.75)", 14, 30, 2, 4); R("rgba(255,255,255,.4)", 34, 46, 2, 5); R("rgba(255,255,255,.6)", 19, 15, 1, 9);
+    R(out, 13, 8, 22, 5); R("#dff8ff", 14, 9, 20, 3); R("#8fc7d8", 14, 11, 20, 1); R(st.bad ? "#ff3b30" : "#ffd23d", 15, 24, 18, 2); R(out, 15, 26, 18, 1);
+    ring(true);
+    if (st.bad) { c.fillStyle = "rgba(255,50,40,.28)"; c.beginPath(); c.arc(x + 24, y + 41, 19, 0, 7); c.fill(); }
+}
+
+/** What rises out of the portal, drawn like drawPotion: a little steam, or while it boils thick smoke of all colours. */
+export function drawPotionSmoke(c, x, y, st = {}) {
+    const t = st.t ?? 0, brew = st.brew ?? 0;
+    if (st.ready || brew > 0) for (let k = 0; k < 16; k++) { // thick smoke, every puff another colour
+        const life = t * (brew ? 1.7 : 0.9) + k / 16, p = life % 1, hue = (Math.floor(life) * 97 + k * 61) % 360;
+        c.fillStyle = `hsl(${hue} 90% 66% / ${(1 - p) * 0.75})`;
+        c.beginPath(); c.arc(x + 24 + Math.sin(k * 2.1 + life * 3) * (3 + p * 17), y + 8 - p * 34, 2.5 + p * 6.5, 0, 7); c.fill();
+    }
+    else if (st.keys?.length) for (let k = 0; k < 3; k++) { const p = (t * 0.5 + k / 3) % 1; c.fillStyle = `rgba(255,255,255,${(1 - p) * 0.4})`; c.beginPath(); c.arc(x + 24 + Math.sin(k * 2 + t) * 4, y + 8 - p * 14, 1.5 + p * 3, 0, 7); c.fill(); }
+}
+
+const portraits = new Map();
+/** A small square picture of a mixed monster (or its page in the book): the whole of it, as big as fits. */
+export function monsterPicture(m) {
+    const key = monsterKey(m);
+    if (!portraits.has(key)) {
+        const side = 64, sheet = 200, [pen, c] = canvas(sheet, sheet), k = 150 / (116 * Math.max(0.3, m.size) * Math.max(1, m.look.build?.high ?? 1));
+        c.setTransform(k, 0, 0, k, sheet / 2, sheet * 0.85);
+        drawCreature(c, 0, 0, { kind: "creature", type: "mutant", team: m.team, look: m.look, parts: m.parts ?? [], size: m.size, dir: "right", walk: 0, vx: 0, vy: 0, z: 0, flash: 0, born: 0 }, 0.4);
+        c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1;
+        const d = c.getImageData(0, 0, sheet, sheet).data;
+        let x0 = sheet, y0 = sheet, x1 = 0, y1 = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i] > 90) { const p = i >> 2, X = p % sheet, Y = (p - X) / sheet; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }
+        const [img, to] = canvas(side, side), w = Math.max(1, x1 - x0 + 1), h = Math.max(1, y1 - y0 + 1), s = Math.min(side / w, side / h);
+        to.imageSmoothingEnabled = true;
+        if (x1 > x0) to.drawImage(pen, x0, y0, w, h, (side - w * s) / 2, (side - h * s) / 2, w * s, h * s);
+        portraits.set(key, img);
+    }
+    return portraits.get(key);
+}
 
 function shadeHex(hex, k) {
     const n = parseInt(hex.slice(1), 16);

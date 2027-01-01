@@ -86,10 +86,10 @@ so the whole screen is the world.
   floats through walls; Slenderman never walks but blinks closer and keeps away from torches; Siren Head's wail makes
   everyone near slow; the Stalker and the Angel move only when nobody looks, Eyes in the Darkness is weak near light, the Warden finds what moves. 
   Leviathan and Kraken bring their own pond.
-- **Play toolbox**: in a game, three small buttons at the bottom left: the eraser (click or sweep to take away a
+- **Play toolbox**: in a game, four small buttons at the bottom left: the eraser (click or sweep to take away a
   creature or a block, never the hero), the hand (every game starts with it; it also picks up and moves the mixer and the black hole: click anywhere on
-  the machine or the hole's disc, then click where it goes), and the black hole (click an empty
-  spot to put it there or move it).
+  the machine or the hole's disc, then click where it goes), and the black hole and the Potion Portal (click an empty
+  spot to put one there or move it).
 - **Black Hole**: the *Hole* button in the tools row; one fits on a map. Its glowing halo, about 2½ tiles round,
   is exactly how far it pulls; light bends under it and a tilted disc of fire turns round its core. In a game it
   pulls in any creature or zombie inside the halo, harder the closer it is, and swallows it: the creature hangs on and
@@ -171,6 +171,25 @@ so the whole screen is the world.
   before any comes again, also from one game to the next, and the other coins are dealt evenly too. Two settings,
   both off, mix in 50 four-letter words (FROG, SHIP... `WORDS_4`) or the 50 two-letter sounds (digraphs and common
   short word endings).
+- **Potion Portal**: a glass jar that brings a mixed monster back. It is the *Potion* button in the tools row and in
+  the play toolbox; one fits on a map. Every mixed monster in the Monster Book has a potion recipe on its right page: 3
+  to 5 things in order, each a block, a creature or a zombie (good or bad ones of a sort are the same). Look it up in
+  the book, also while building, and place what it needs. In a game, drop the things into the jar with the hand, in
+  that order. Each one changes the colour of the liquid and shows above the jar with a green tick. What does not come
+  next in any recipe of the book is not taken and goes back to its place, so nothing can be made by guessing that was
+  never in the book. A click on the jar's neck gives the last thing back. After the last one the jar boils, smokes in
+  all colours and says a real word of three or four letters. Write it in the box (the speaker says it again): the right
+  word works at once, a wrong one does nothing, and a word that sounds the same (SEE for SEA) counts. Out comes the very
+  same monster: name, side, looks, size and weapon. There is no hurry while the typing cursor
+  or the mouse is in the box; only when the player leaves it for 15 seconds does the jar throw everything out again.
+  About 1 in 20 mixed monsters is *super legendary*: twice as tough, gold stars fly round it, and the last thing its
+  potion needs is another mixed monster from the book, which has to be made first. A page that another potion needs
+  cannot be taken out; one that is taken out still counts as seen, so its potion keeps working.
+  How recipes stay apart (`frontend/v2/potions.js`): a new monster grows from one number that holds its two parts, its
+  side and which of their many children it is. The recipe is that number, scrambled so that no two numbers meet, and
+  written with the 125 ingredients for digits. Two monsters can so never share a recipe, on any computer. The first
+  ingredient alone tells how long a recipe is, so none is ever the start of another. Monsters saved before potions get a
+  recipe worked out from their looks, checked against the rest of the book. The list of ingredients must never change.
 - **Monster weapons**: every mixed monster and legend carries a weapon (`frontend/v2/weapons.js`, drawn by
   `weaponArt.js`). A weapon is an element (fire, lava, ice, snow, lightning, water, bubbles, acid, rock, wind,
   sunlight, gold coins, candy, stars, hearts, rainbow, music, bees, ghosts, shadow, bones, webs, bombs, leaves,
@@ -225,7 +244,8 @@ so the whole screen is the world.
   with sparkles, its name is written below it and said, and the book closes again. The monster stays in the game.
   Click the icon to read the book: the arrow keys or the ◀ ▶ buttons turn the pages, 🔊 says the name, and the bin
   takes a page out after a big yes/no. On its page each monster moves as if alive, as big as the page allows without
-  changing its shape. The game waits while the book is open. Pages are kept in this browser, at most 300.
+  changing its shape. The game waits while the book is open, and it opens again
+  on the page where it was left. Pages are kept in this browser, at most 300.
 - **Where it lands**: while the hand carries a creature or a block in a game, a yellow mark shows where it will land
   if let go now: a ring on the ground for a creature, a see-through yellow block (on top of a wall when it builds it
   up) for a block. Over a cell that is taken, a red block shows under the mouse, and the yellow one where it goes back.
@@ -281,6 +301,7 @@ setting and preset is in `settings.js`.
 
 ```bash
 node --test tests/v2/engine.test.mjs    # rules (Node 22+)
+node --test tests/v2/potions.test.mjs   # potion recipes and the Potion Portal
 node --test tests/v2/browser.test.mjs   # plays the game in Google Chrome
 node tests/v2/make-sounds.mjs           # remakes the mixer's sound clips (macOS, needs ffmpeg)
 ```

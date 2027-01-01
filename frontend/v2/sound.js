@@ -140,6 +140,11 @@ const SOUNDS = {
         tone("sawtooth", 40, 220, 2.3, 0.14); noise(80, 900, 2.3, 0.3);
         for (let i = 0; i < 14; i++) setTimeout(() => ac && noise(5000, 1500, 0.06, 0.25, "highpass"), i * 160 + Math.random() * 80);
     },
+    "potion-add": f => { noise(300, 1800, 0.25, 0.16, "bandpass"); for (let i = 0; i < 4; i++) tone("sine", 260 + f.n * 70 + i * 90, 520 + f.n * 90 + i * 120, 0.09, 0.16, 0.25 + i * 0.07); }, // plop, and it bubbles, higher each time
+    "potion-no": () => { tone("sine", 420, 110, 0.3, 0.25); noise(500, 120, 0.2, 0.2); }, // burp: not that one
+    "potion-ready": () => { for (let i = 0; i < 16; i++) tone("sine", 200 + Math.random() * 500, 500 + Math.random() * 900, 0.08, 0.1, i * 0.05); }, // it boils
+    "potion-cast": () => { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone("triangle", f, f * 1.01, 0.3, 0.16, i * 0.09)); noise(200, 4000, 1.6, 0.18, "bandpass"); }, // abracadabra
+    "potion-cold": () => { tone("sine", 500, 70, 0.8, 0.22); noise(900, 100, 0.7, 0.2); }, // it goes flat
     mutant: () => { // BANG, then a long growling roar
         noise(2000, 60, 0.5, 0.6); tone("square", 90, 30, 0.4, 0.3);
         tone("sawtooth", 140, 45, 1.6, 0.32, 0.25); tone("sawtooth", 147, 48, 1.6, 0.22, 0.25); noise(600, 90, 1.4, 0.3);

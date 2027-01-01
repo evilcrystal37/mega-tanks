@@ -8,7 +8,7 @@ import { ELEMENTS } from "./weapons.js";
 import { LEGEND } from "./legends.js";
 import { drawMagic, drawBeam, shotHeight, drawRideBubble } from "./weaponArt.js";
 import { Tilt } from "./tilt.js";
-import { T, RISE, IMG, SNOWY, CRACKS, GLOW, CREATURE_TOP, GROUND_LOOK, canvas, makeGround, drawHero, drawZombie, drawCreature, drawIcon, unitIcon, blockIcon, drawTreasure, treasureIcon, drawMachine, funnelAt, MACHINE_W, MACHINE_H } from "./art.js";
+import { T, RISE, IMG, SNOWY, CRACKS, GLOW, CREATURE_TOP, GROUND_LOOK, canvas, makeGround, drawHero, drawZombie, drawCreature, drawIcon, unitIcon, blockIcon, drawTreasure, treasureIcon, drawMachine, drawPotion, drawPotionSmoke, monsterPicture, funnelAt, MACHINE_W, MACHINE_H } from "./art.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 /** Creatures that float, swim, or draw their own shadow. */
@@ -34,6 +34,8 @@ const STANDING = new Set([B.TORCH, B.CAMPFIRE]);
 const isTree = id => id === B.TREE || id === B.BLOSSOM;
 /** How far the black hole pulls, in tiles (engine.js uses the same). */
 const HOLE_REACH = 2.4;
+/** Seconds the potion portal boils over before the monster comes out (engine.js uses the same). */
+const BREW_TIME = 1.8;
 /** Seconds the mixer shakes before the monster comes out (engine.js uses the same). */
 export const MIX_TIME = 2.4;
 const slotIcons = new Map();
@@ -45,6 +47,7 @@ function pickupIcon(type) {
 }
 /** A small picture of a creature, zombie or block in a mixer funnel. */
 function slotIcon(e) {
+    if (e.type === "mutant") return monsterPicture(e.who ?? e);
     const key = `${e.kind}:${e.type}:${e.team}`;
     if (!slotIcons.has(key)) slotIcons.set(key, e.kind === "block" ? blockIcon(e.type) : e.kind === "treasure" ? treasureIcon(e.type) : unitIcon(key, e.kind, e.type, e.team));
     return slotIcons.get(key);
@@ -139,6 +142,8 @@ export class Renderer {
 
     /** The point on the mixer under the mouse, in flat-map tiles: its picture in 3D, the map when flat. */
     mixerAt(clientX, clientY) { return this.cardAt(clientX, clientY, "mixer"); }
+    /** The same for the potion portal. */
+    potionAt(clientX, clientY) { return (this.in3d && this.v3.pickCard(clientX, clientY, "potion-top")) || this.cardAt(clientX, clientY, "potion"); }
     /** The point on a standing card (by its key) under the mouse in 3D, in flat-map tiles; the map point when flat. */
     cardAt(clientX, clientY, key) {
         return (this.in3d && this.v3.pickCard(clientX, clientY, key)) || this.worldAt(clientX, clientY);
@@ -254,6 +259,11 @@ export class Renderer {
                 case "coin-wrong": this.shake = Math.max(this.shake, 2); this.burst(f.x, f.y - 2.5, ["#ff3b30", "#ff8a7a", "#fff"], 18, 60, 0.6, 50); break;
                 case "feed": this.sucks.push({ x: f.from.x, y: f.from.y, to: f, icon: slotIcon(f), t: 0 }); this.burst(f.x, f.y, ["#7cff6b", "#d9ffd2", "#fff"], 14, 40, 0.6, 50); break;
                 case "mixer-go": this.burst(f.x, f.y - 1, ["#7cff6b", "#ffe27a", "#fff", "#a15cf0"], 40, 90, 1.2, 80); this.shake = Math.max(this.shake, 3); break;
+                case "potion-add": this.burst(f.x, f.y - 1.5, ["#9fe2f2", "#ffffff", "#ffd23d"], 12, 40, 0.6, 60); break;
+                case "potion-no": this.burst(f.x, f.y - 2, ["#ff3b30", "#ff8a7a", "#fff"], 14, 60, 0.5, 50); break;
+                case "potion-ready": this.burst(f.x, f.y - 2, ["#ff5ca8", "#ffd23d", "#5fe38a", "#6a8cff", "#ffffff"], 50, 110, 1.1, 120); this.shake = Math.max(this.shake, 2); break;
+                case "potion-cast": this.burst(f.x, f.y - 2, ["#ffd23d", "#ffffff", "#e3b1ff", "#8ff0ff"], 90, 150, 1.4, 140); this.shake = Math.max(this.shake, 4); this.flash = Math.max(this.flash, 0.3); break;
+                case "potion-cold": this.burst(f.x, f.y - 2, ["#9fe2f2", "#c9c9c9", "#ffffff"], 26, 60, 0.8, 50); break;
                 case "mutant": if (f.legend) { this.burst(f.x, f.y, ["#fff3b0", "#ffffff", "#9fe8ff", "#ffd23d", "#e3b1ff"], 160, 180, 1.6, 140); this.flash = 0.8; }
                     else this.burst(f.x, f.y, ["#7cff6b", "#3fbf3a", "#8a0f12", "#1a0d10"], 90, 140, 1.2, 110); this.bolt = { x: f.x, y: f.y, t: 0.3 }; this.shake = Math.max(this.shake, 9); this.flash = Math.max(this.flash, 0.45); this.texts.push({ x: f.x * T, y: f.y * T - 50, text: `${f.name}!`, t: 2.5 }); break;
                 case "points": this.texts.push({ x: f.x * T, y: f.y * T - 24, text: `+${f.pts}`, t: 0.9 }); break;
@@ -485,6 +495,9 @@ export class Renderer {
         } else if (isMixer(id)) {
             if (g.mixer) this.mixer(g, id, t); else c.drawImage(IMG[id], X + (T - MACHINE_W) / 2, Y + T + RISE - MACHINE_H); // while building
             return;
+        } else if (id === B.POTION) {
+            this.potion(g, t, g.potion?.cell === i ? null : { x: x + 0.5, y: y + 0.5 });
+            return;
         } else if (id === B.DOOR) {
             const p = g.player;
             this.blockImage(!p.dead && Math.abs(p.x - x - 0.5) < 1 && Math.abs(p.y - y - 0.5) < 1 ? IMG.doorOpen : IMG[id], X, Y + T + RISE);
@@ -520,19 +533,7 @@ export class Renderer {
         drawMachine(c, Math.round(a.x) + sx, Math.round(a.y) + sy, BLOCKS[id].mixer, BLOCKS[id].color, {
             t, mix, alarm, waiting: !!m.sound, open: Math.max(0, m.openT ?? 0) / 0.9, icons: m.slots.map(slotIcon),
         });
-        if (m.hint) { // something carried close: the machine lights up, and bright when letting go puts it in
-            const on = m.hint === "in", p = 0.6 + Math.sin(t * 8) * 0.4, x0 = Math.round(a.x) - 4, y0 = Math.round(a.y) - 4, w = MACHINE_W + 8, h = MACHINE_H + 8;
-            c.fillStyle = `rgba(255,214,40,${on ? 0.18 + p * 0.12 : 0.08})`; c.fillRect(x0, y0, w, h);
-            c.lineWidth = on ? 3 : 2; c.setLineDash(on ? [] : [5, 4]);
-            if (on) { c.strokeStyle = "#3a2a00"; c.strokeRect(x0 - 1.5, y0 - 1.5, w + 3, h + 3); }
-            c.strokeStyle = on ? `rgba(255,214,40,${0.7 + p * 0.3})` : "rgba(255,214,40,.75)"; c.strokeRect(x0 + 1, y0 + 1, w - 2, h - 2);
-            c.setLineDash([]); c.lineWidth = 1;
-            if (on) { // a bouncing arrow: let go here
-                const ax = Math.round(m.x * T), ay = Math.round(y0 - 8 - Math.abs(Math.sin(t * 7)) * 5);
-                c.fillStyle = "#3a2a00"; c.beginPath(); c.moveTo(ax - 8, ay - 7); c.lineTo(ax + 8, ay - 7); c.lineTo(ax, ay + 3); c.closePath(); c.fill();
-                c.fillStyle = "#ffd23d"; c.beginPath(); c.moveTo(ax - 6, ay - 6); c.lineTo(ax + 6, ay - 6); c.lineTo(ax, ay + 1); c.closePath(); c.fill();
-            }
-        }
+        this.machineHint(m, a, t);
         if (alarm) { // a red siren spins on top (the goo and lights go red in drawMachine)
             const on = Math.floor(t * 8) % 2, bx = m.x * T, by = a.y - 4, ang = t * 9;
             for (const side of [0, Math.PI]) {
@@ -552,6 +553,47 @@ export class Renderer {
             c.fillStyle = "#1c1512"; c.fillRect(bx - 4, by - 1.5, 2, 3); // a speaker with sound waves
             c.beginPath(); c.moveTo(bx - 2, by - 1.5); c.lineTo(bx + 1, by - 4); c.lineTo(bx + 1, by + 4); c.lineTo(bx - 2, by + 1.5); c.fill();
             c.fillRect(bx + 2.5, by - 1, 1, 2); c.fillRect(bx + 4, by - 2.5, 1, 5);
+        }
+    }
+
+    /** Something carried close: the machine lights up, and bright when letting go puts it in. `a` is its top-left corner. */
+    machineHint(m, a, t) {
+        if (!m.hint) return;
+        const { c } = this;
+        const on = m.hint === "in", p = 0.6 + Math.sin(t * 8) * 0.4, x0 = Math.round(a.x) - 4, y0 = Math.round(a.y) - 4, w = MACHINE_W + 8, h = MACHINE_H + 8;
+        c.fillStyle = `rgba(255,214,40,${on ? 0.18 + p * 0.12 : 0.08})`; c.fillRect(x0, y0, w, h);
+        c.lineWidth = on ? 3 : 2; c.setLineDash(on ? [] : [5, 4]);
+        if (on) { c.strokeStyle = "#3a2a00"; c.strokeRect(x0 - 1.5, y0 - 1.5, w + 3, h + 3); }
+        c.strokeStyle = on ? `rgba(255,214,40,${0.7 + p * 0.3})` : "rgba(255,214,40,.75)"; c.strokeRect(x0 + 1, y0 + 1, w - 2, h - 2);
+        c.setLineDash([]); c.lineWidth = 1;
+        if (on) { // a bouncing arrow: let go here
+            const ax = Math.round(m.x * T), ay = Math.round(y0 - 8 - Math.abs(Math.sin(t * 7)) * 5);
+            c.fillStyle = "#3a2a00"; c.beginPath(); c.moveTo(ax - 8, ay - 7); c.lineTo(ax + 8, ay - 7); c.lineTo(ax, ay + 3); c.closePath(); c.fill();
+            c.fillStyle = "#ffd23d"; c.beginPath(); c.moveTo(ax - 6, ay - 6); c.lineTo(ax + 6, ay - 6); c.lineTo(ax, ay + 1); c.closePath(); c.fill();
+        }
+    }
+
+    /** The potion portal; above it the smoke and the ingredients so far, each with a green tick. In 3D the two `part`s are cards of their own. */
+    potion(g, t, at = null, part = "all") {
+        const { c } = this, m = at ?? g.potion, a = Renderer.machineAt(m), brew = m.brewT > 0 ? 1 - m.brewT / BREW_TIME : 0, wild = !!m.word || brew > 0;
+        const shake = brew ? Math.round(Math.sin(t * 60) * 2) : m.badT > 0 ? Math.round(Math.sin(t * 45) * 2) : m.word ? Math.round(Math.sin(t * 40) * 0.6) : 0;
+        const st = { t, keys: m.keys, ready: !!m.word, brew, bad: m.badT > 0 };
+        if (part !== "top") {
+            c.fillStyle = "rgba(10,20,10,.35)"; c.beginPath(); c.ellipse(m.x * T, (m.y + 0.5) * T, 24, 5, 0, 0, 7); c.fill();
+            drawPotion(c, Math.round(a.x) + shake, Math.round(a.y), st);
+            this.machineHint(m, a, t);
+        }
+        if (part === "jar") return;
+        drawPotionSmoke(c, Math.round(a.x), Math.round(a.y), st);
+        const n = m.slots?.length ?? 0, w = 17;
+        for (let i = 0; i < n; i++) {
+            const x = Math.round(m.x * T - n * w / 2 + i * w), y = Math.round(a.y - 13 + Math.sin(t * 3 + i) * (wild ? 2 : 1));
+            c.fillStyle = "#120c0a"; c.fillRect(x, y, 16, 16); c.fillStyle = "#f3e6c4"; c.fillRect(x + 1, y + 1, 14, 14);
+            const smooth = c.imageSmoothingEnabled; c.imageSmoothingEnabled = true;
+            c.drawImage(slotIcon(m.slots[i]), x + 1, y + 1, 14, 14);
+            c.imageSmoothingEnabled = smooth;
+            c.lineJoin = "round"; c.beginPath(); c.moveTo(x + 9, y + 12); c.lineTo(x + 11.5, y + 14.5); c.lineTo(x + 16, y + 8.5); // the tick
+            c.strokeStyle = "#0e3a12"; c.lineWidth = 4; c.stroke(); c.strokeStyle = "#5dff5a"; c.lineWidth = 2; c.stroke(); c.lineWidth = 1;
         }
     }
 

@@ -22,7 +22,7 @@ export const B = {
     MIXER: 59, // 60 was the Mega Mixer: old maps get a Mixer there (world.js)
     BED: 61, TABLE: 62, CHAIR: 63, SOFA: 64, WARDROBE: 65, FRIDGE: 66, STOVE: 67, SINK: 68, TOILET: 69, BATHTUB: 70,
     TV: 71, PLANT: 72, TOYBOX: 73, PIANO: 74, FIREPLACE: 75, CLOCK: 76, RUG_RED: 77, RUG_BLUE: 78, TILES: 79,
-    BLACK_HOLE: 80, BONES: 81,
+    BLACK_HOLE: 80, BONES: 81, POTION: 82,
 };
 
 const defs = [
@@ -95,6 +95,8 @@ const defs = [
     { id: B.BLACK_HOLE, name: "Black hole", onePerMap: true, light: 2, color: "#2a0f3d", desc: "Sucks in anyone who comes too close and spits out bones. Drag monsters in to recycle them!" },
     // The Mixer has no page: it sits in the tools row, next to the eraser and the hand.
     { id: B.MIXER, name: "Monster Mixer", solid: true, hp: 300, light: 2, mixer: 2, color: "#6a4f8c", desc: "Put it on the map, then drop 2 monsters in. Find the sound coin!" },
+    // The Potion Portal sits there too. A mixed monster's recipe from the Monster Book brings it back (potions.js).
+    { id: B.POTION, name: "Potion Portal", onePerMap: true, solid: true, hp: 300, light: 2, color: "#7fd8e8", desc: "Put it on the map. Drop in a recipe from your Monster Book, in order, then cast the spell!" },
     // Home: furniture to build and decorate a house. Low pieces let arrows fly over.
     { id: B.BED, name: "Bed", group: "Home", solid: true, low: true, hp: 40, flammable: true, color: "#d8433b", desc: "A cosy bed with a red blanket." },
     { id: B.TABLE, name: "Table", group: "Home", solid: true, low: true, hp: 30, flammable: true, color: "#b98a4e", desc: "A wooden table for dinner." },
@@ -123,7 +125,7 @@ for (const d of defs) BLOCKS[d.id] = Object.freeze(d);
 
 export const GROUPS = ["Build", "Colors", "Nature", "Traps", "Magic", "Home"];
 export const PALETTE = defs.filter(d => d.group).map(d => d.id);
-/** Only one mixer may be on a map, and only one black hole. */
+/** Only one mixer may be on a map, only one black hole and only one potion portal. */
 export const isMixer = id => !!BLOCKS[id]?.mixer;
 export const onePerMap = id => !!(BLOCKS[id]?.mixer || BLOCKS[id]?.onePerMap);
 /**
